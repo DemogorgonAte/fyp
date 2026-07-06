@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}Training Transactions{% endblock %}
+{% block page_title %}Training Transactions{% endblock %}
+
+{% block content %}
+    <!-- Dataset Info -->
+    <div class="bg-white rounded-lg shadow p-6 mb-6">
+        <div class="flex justify-between items-center">
+            <div>
+                <h3 class="text-lg font-bold">{{ dataset.file_name }}</h3>
+                <p class="text-sm text-gray-500">
+                    {{ dataset.total_rows }} transactions • 
+                    Uploaded: {{ dataset.uploaded_at[:10] if dataset.uploaded_at else 'N/A' }}
+                </p>
+            </div>
+            <div>
+                <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-800">
+                    ✅ {{ dataset.status }}
+                </span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Transactions Table -->
+    <div class="bg-white rounded-lg shadow p-6">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-bold">Transactions</h3>
+            <span class="text-sm text-gray-500">{{ transactions|length }} transaction(s)</span>
+        </div>
+        
+        {% if transactions %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="text-left py-2 px-3 font-semibold text-gray-600">#</th>
+                        <th class="text-left py-2 px-3 font-semibold text-gray-600">Date</th>
+                        <th class="text-left py-2 px-3 font-semibold text-gray-600">Trans ID</th>
+                        <th class="text-left py-2 px-3 font-semibold text-gray-600">Merchant</th>
+                        <th class="text-left py-2 px-3 font-semibold text-gray-600">Category</th>
+                        <th class="text-right py-2 px-3 font-semibold text-gray-600">Amount</th>
+                        <th class="text-left py-2 px-3 font-semibold text-gray-600">Fraud</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-200">
+                    {% for tx in transactions %}
+                    <tr class="hover:bg-gray-50">
+                        <td class="py-2 px-3">{{ ((page - 1) * per_page) + loop.index }}</td>
+                        <td class="py-2 px-3">{{ tx.trans_date_trans_time[:10] if tx.trans_date_trans_time else 'N/A' }}</td>
+                        <td class="py-2 px-3 font-mono text-xs">{{ tx.trans_num[:16] if tx.trans_num else 'N/A' }}</td>
+                        <td class="py-2 px-3">{{ tx.merchant[:30] if tx.merchant else 'N/A' }}</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-gray-100 rounded-full text-xs">{{ tx.category or 'N/A' }}</span>
+                        </td>
+                        <td class="py-2 px-3 text-right font-medium">${{ "%.2f"|format(tx.amt) if tx.amt else '0.00' }}</td>
+                        <td class="py-2 px-3">
+                            {% if tx.is_fraud_actual %}
+                                <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold">FRAUD</span>
+                            {% else %}
+                                <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-semibold">Clean</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Pagination Controls -->
+        <div class="mt-6 flex justify-between items-center">
+            <div class="text-sm text-gray-500">
+                Showing {{ ((page - 1) * per_page) + 1 if transactions else 0 }} - 
+                {{ ((page - 1) * per_page) + transactions|length }} 
+                of {{ total }}
+            </div>
+            <div class="flex gap-2">
+                {% if has_prev %}
+                    <a href="{{ url_for('model.training_data_transactions', dataset_id=dataset.id, page=page - 1) }}" 
+                       class="px-4 py-2 border rounded-lg hover:bg-gray-50 transition">
+                        Previous
+                    </a>
+                {% else %}
+                    <span class="px-4 py-2 border rounded-lg text-gray-400 cursor-not-allowed">Previous</span>
+                {% endif %}
+                
+                <span class="px-4 py-2 flex items-center text-sm">
+                    Page {{ page }} of {{ pages }}
+                </span>
+                
+                {% if has_next %}
+                    <a href="{{ url_for('model.training_data_transactions', dataset_id=dataset.id, page=page + 1) }}" 
+                       class="px-4 py-2 border rounded-lg hover:bg-gray-50 transition">
+                        Next
+                    </a>
+                {% else %}
+                    <span class="px-4 py-2 border rounded-lg text-gray-400 cursor-not-allowed">Next</span>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="text-center py-12 text-gray-500">
+            <p>No transactions found in this dataset.</p>
+        </div>
+        {% endif %}
+        
+        <div class="mt-6">
+            <a href="{{ url_for('model.training_data') }}" 
+               class="text-blue-600 hover:text-blue-800 hover:underline">
+                ← Back to Training Data
+            </a>
+        </div>
+    </div>
+{% endblock %}

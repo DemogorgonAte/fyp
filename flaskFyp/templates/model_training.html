@@ -1,0 +1,722 @@
+{% extends "base.html" %}
+
+{% block title %}Model Training{% endblock %}
+{% block page_title %}Model Training{% endblock %}
+
+{% block content %}
+<!-- Debug Info (remove after testing) -->
+{% if selected_dataset %}
+<!-- <div class="bg-yellow-50 border border-yellow-200 p-4 mb-4 rounded text-sm">
+    <p><strong>Debug Info:</strong></p>
+    <p>date_start from URL: {{ date_start|default('None') }}</p>
+    <p>date_end from URL: {{ date_end|default('None') }}</p>
+    <p>selected_dataset_id: {{ selected_dataset_id|default('None') }}</p>
+</div> -->
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    
+    <!-- Train New Model -->
+    <div class="lg:col-span-2 bg-white rounded-lg shadow p-6">
+        <h3 class="text-lg font-bold mb-4">Train New Model</h3>
+        
+        <!-- Dataset Selection -->
+        <div class="mb-4">
+            <label class="block text-sm font-medium mb-1">Select Training Dataset</label>
+            <select id="datasetSelect" 
+                    class="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <option value="">-- Select a dataset --</option>
+                {% for dataset in training_datasets %}
+                <option value="{{ dataset.id }}" {% if dataset.id == selected_dataset_id %}selected{% endif %}>
+                    {{ dataset.file_name }} ({{ dataset.total_rows }} rows)
+                </option>
+                {% endfor %}
+            </select>
+            <p class="text-xs text-gray-500 mt-1">Select a training dataset to see its transactions</p>
+            
+            {% if selected_dataset and dataset_min_date and dataset_max_date %}
+            <div class="mt-2 text-xs text-gray-400 bg-gray-50 p-2 rounded">
+                <span class="font-medium">📅 Full Dataset Range:</span>
+                {{ dataset_min_date }} → {{ dataset_max_date }}
+                <span class="ml-2 text-gray-300">|</span>
+                <span class="text-gray-400">Total: {{ selected_dataset.total_rows }} transactions</span>
+            </div>
+            {% endif %}
+        </div>
+        
+        <!-- Training Form -->
+        <form method="POST" action="/models/train" id="trainForm" onsubmit="return validateForm()">
+            <input type="hidden" name="dataset_id" value="{{ selected_dataset_id }}">
+            
+            <!-- Date Range -->
+            <div class="mb-4">
+                <label class="block text-sm font-medium mb-1">Filter by Date Range</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-xs text-gray-500">Start Date</label>
+                        <input type="date" name="date_start" id="dateStart" 
+                               class="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                               value="{{ date_start if date_start else '' }}">
+                    </div>
+                    <div>
+                        <label class="text-xs text-gray-500">End Date</label>
+                        <input type="date" name="date_end" id="dateEnd" 
+                               class="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                               value="{{ date_end if date_end else '' }}">
+                    </div>
+                </div>
+                <p class="text-xs text-gray-500 mt-1">
+                    {% if date_start and date_end %}
+                        Filtering: <span class="text-blue-600 font-medium">{{ date_start }} → {{ date_end }}</span>
+                        ({{ total_transactions }} transactions found)
+                    {% else %}
+                        <span class="text-gray-400">Select date range to filter transactions</span>
+                    {% endif %}
+                </p>
+                {% if dataset_min_date and dataset_max_date %}
+                <p class="text-xs text-gray-400 mt-1">
+                    💡 Tip: Dataset covers {{ dataset_min_date }} to {{ dataset_max_date }}
+                </p>
+                {% endif %}
+            </div>
+            
+            <!-- Parameters
+            <div class="mb-4">
+                <label class="block text-sm font-medium mb-1">Parameters</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-xs text-gray-500">Max Depth</label>
+                        <input type="number" name="max_depth" value="6"
+                               class="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="text-xs text-gray-500">N Estimators</label>
+                        <input type="number" name="n_estimators" value="400"
+                               class="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+            </div> -->
+            
+            <button type="submit" 
+                    class="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    id="trainBtn"
+                    {% if not selected_dataset_id or total_transactions == 0 %}disabled{% endif %}>
+                🚀 Start Training
+            </button>
+            
+            {% if not selected_dataset_id %}
+            <p class="text-xs text-red-500 mt-2">Please select a training dataset first</p>
+            {% elif total_transactions == 0 %}
+            <p class="text-xs text-red-500 mt-2">No transactions found in the selected date range</p>
+            {% endif %}
+        </form>
+    </div>
+
+        <!-- Training Progress Display -->
+    <div id="trainingProgress" class="hidden mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+        <h4 class="font-semibold mb-2">🔄 Training Progress</h4>
+        <div class="flex items-center gap-3">
+            <div class="flex-1">
+                <div class="w-full bg-gray-200 rounded-full h-2.5">
+                    <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+            <span id="progressPercent" class="text-sm font-medium text-gray-700">0%</span>
+        </div>
+        <p id="progressStep" class="text-sm text-gray-500 mt-2">Initializing...</p>
+        <p id="progressStatus" class="text-xs text-gray-400 mt-1"></p>
+    </div>
+    
+    <!-- Active Model & Stats (keep same) -->
+    <div class="lg:col-span-1 space-y-6">
+        
+        
+        <!-- Dataset Stats -->
+        <div class="bg-white rounded-lg shadow p-6">
+            <h3 class="text-lg font-bold mb-4">Dataset Stats</h3>
+            <div class="space-y-2 text-sm">
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Total Training Datasets:</span>
+                    <span class="font-semibold">{{ training_datasets|length }}</span>
+                </div>
+                {% if selected_dataset %}
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Selected Dataset:</span>
+                    <span class="font-semibold">{{ selected_dataset.file_name }}</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Total Rows:</span>
+                    <span class="font-semibold">{{ selected_dataset.total_rows }}</span>
+                </div>
+                {% if dataset_min_date and dataset_max_date %}
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Full Range:</span>
+                    <span class="font-semibold text-gray-600">{{ dataset_min_date }} → {{ dataset_max_date }}</span>
+                </div>
+                {% endif %}
+                {% if date_start and date_end %}
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Filtered:</span>
+                    <span class="font-semibold text-blue-600">{{ total_transactions }} rows</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Date Range:</span>
+                    <span class="font-semibold text-green-600">{{ date_start }} → {{ date_end }}</span>
+                </div>
+                {% endif %}
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Showing:</span>
+                    <span class="font-semibold">{{ transactions|length }}</span>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <!-- Models by Date Range - Collapsible -->
+    <div class="lg:col-span-3 bg-white rounded-lg shadow p-6">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-bold">📊 Trained Models</h3>
+            <span class="text-sm text-gray-500">{{ date_ranges|length if date_ranges else 0 }} model(s) available</span>
+        </div>
+        
+        {% if date_ranges %}
+            <div class="space-y-3">
+                {% for range_info in date_ranges %}
+                    <div class="border rounded-lg overflow-hidden">
+                        <!-- Toggle Header -->
+                        <button onclick="toggleRange('range_{{ loop.index }}')" 
+                                class="w-full text-left px-4 py-3 bg-gray-50 hover:bg-gray-100 transition-colors flex justify-between items-center">
+                            <div class="flex items-center gap-3">
+                                <span class="material-symbols-outlined text-blue-600">calendar_today</span>
+                                <span class="font-medium">
+                                    {{ range_info.date_range.start }} → {{ range_info.date_range.end }}
+                                </span>
+                                <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                                    {{ range_info.versions|length }} version(s)
+                                </span>
+                            </div>
+                            <span id="arrow_range_{{ loop.index }}" class="material-symbols-outlined text-gray-400 transition-transform">
+                                expand_more
+                            </span>
+                        </button>
+                        
+                        <!-- Collapsible Body -->
+                        <div id="range_{{ loop.index }}" class="hidden divide-y divide-gray-100">
+                            {% for version in range_info.versions %}
+                                {% set model_key = range_info.range_id ~ '_v' ~ version %}
+                                {% set model_info = models|selectattr('model_id', 'equalto', model_key)|first %}
+                                
+                                <div class="px-4 py-3 hover:bg-gray-50 transition-colors">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <div class="flex items-center gap-3">
+                                            <span class="font-mono font-bold text-sm bg-gray-100 px-2 py-1 rounded text-gray-700">
+                                                v{{ version }}
+                                            </span>
+                                            
+                                            <!-- Metrics -->
+                                            <div class="flex items-center gap-2 text-xs">
+                                                {% if model_info and model_info.performance and model_info.performance.f1_score %}
+                                                    <span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full">
+                                                        F1: {{ "%.3f"|format(model_info.performance.f1_score) }}
+                                                    </span>
+                                                    <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">
+                                                        PR-AUC: {{ "%.3f"|format(model_info.performance.pr_auc) }}
+                                                    </span>
+                                                {% else %}
+                                                    <span class="text-gray-400">No metrics</span>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                        
+                                        <!-- Actions -->
+                                        <div class="flex gap-1">
+                                            {% if model_info %}
+                                                <a href="{{ url_for('model.model_report', model_id=model_info.id) }}" 
+                                                class="text-xs text-blue-600 hover:text-blue-800 px-2 py-0.5 rounded hover:bg-blue-50 transition">
+                                                    📄 Report
+                                                </a>
+                                            {% endif %}
+                                            
+                                            {% if model_info and not model_info.is_deployed %}
+                                                <form method="POST" action="{{ url_for('model.activate', model_id=model_info.id) }}" class="inline">
+                                                    <button type="submit" class="text-xs text-green-600 hover:text-green-800 px-2 py-0.5 rounded hover:bg-green-50 transition">
+                                                        ✅ Activate
+                                                    </button>
+                                                </form>
+                                                <form method="POST" action="{{ url_for('model.deploy', model_id=model_info.id) }}" class="inline">
+                                                    <button type="submit" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-0.5 rounded hover:bg-blue-50 transition">
+                                                        🚀 Deploy
+                                                    </button>
+                                                </form>
+                                                <form method="POST" action="{{ url_for('model.delete', model_id=model_info.id) }}" class="inline">
+                                                    <button type="submit" class="text-xs text-red-600 hover:text-red-800 px-2 py-0.5 rounded hover:bg-red-50 transition"
+                                                            onclick="return confirm('Delete version {{ version }}?')">
+                                                        🗑️
+                                                    </button>
+                                                </form>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Details Row -->
+                                    <div class="text-xs text-gray-500 mt-1 flex flex-wrap items-center gap-3">
+                                        <span>📅 {{ model_info.trained_at[:10] if model_info and model_info.trained_at else 'Unknown' }}</span>
+                                        <span>📂 {{ model_info.dataset_name[:20] if model_info and model_info.dataset_name else 'N/A' }}</span>
+                                        <span>🎯 Threshold: {{ "%.4f"|format(model_info.threshold) if model_info and model_info.threshold else '0.5' }}</span>
+                                    </div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="text-center py-8 text-gray-500">
+                <p>No models trained yet</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Transactions Table -->
+{% if selected_dataset %}
+<div class="mt-8 bg-white rounded-lg shadow p-6">
+    <div class="flex justify-between items-center mb-4">
+        <div>
+            <h3 class="text-lg font-bold">Transactions from: {{ selected_dataset.file_name }}</h3>
+            {% if date_start and date_end %}
+            <p class="text-sm text-blue-600 mt-1">
+                🔍 Filtered: {{ date_start }} → {{ date_end }}
+                <span class="text-gray-400 ml-2">|</span>
+                <span class="text-gray-500 text-xs">{{ total_transactions }} transactions in range</span>
+            </p>
+            {% else %}
+            <p class="text-sm text-gray-400 mt-1">
+                📊 Showing all {{ total_transactions }} transactions
+                {% if dataset_min_date and dataset_max_date %}
+                ({{ dataset_min_date }} → {{ dataset_max_date }})
+                {% endif %}
+            </p>
+            {% endif %}
+        </div>
+        <span class="text-sm text-gray-500" id="totalCount">
+            {% if total_transactions %}
+                {{ total_transactions }} found
+            {% else %}
+                Loading...
+            {% endif %}
+        </span>
+    </div>
+    
+    {% if transactions %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50">
+                <tr>
+                    <th class="text-left py-2 px-3 font-semibold text-gray-600">#</th>
+                    <th class="text-left py-2 px-3 font-semibold text-gray-600">Date</th>
+                    <th class="text-left py-2 px-3 font-semibold text-gray-600">Trans ID</th>
+                    <th class="text-left py-2 px-3 font-semibold text-gray-600">Merchant</th>
+                    <th class="text-left py-2 px-3 font-semibold text-gray-600">Category</th>
+                    <th class="text-right py-2 px-3 font-semibold text-gray-600">Amount</th>
+                    <th class="text-left py-2 px-3 font-semibold text-gray-600">Fraud</th>
+                </tr>
+            </thead>
+            <tbody id="transactionsBody" class="divide-y divide-gray-200">
+                {% for tx in transactions %}
+                <tr class="hover:bg-gray-50">
+                    <td class="py-2 px-3">{{ ((current_page - 1) * per_page) + loop.index }}</td>
+                    <td class="py-2 px-3">{{ tx.trans_date_trans_time[:10] if tx.trans_date_trans_time else 'N/A' }}</td>
+                    <td class="py-2 px-3 font-mono text-xs">{{ tx.trans_num[:16] if tx.trans_num else 'N/A' }}</td>
+                    <td class="py-2 px-3">{{ tx.merchant[:30] if tx.merchant else 'N/A' }}</td>
+                    <td class="py-2 px-3">
+                        <span class="px-2 py-1 bg-gray-100 rounded-full text-xs">{{ tx.category or 'N/A' }}</span>
+                    </td>
+                    <td class="py-2 px-3 text-right font-medium">${{ "%.2f"|format(tx.amt) if tx.amt else '0.00' }}</td>
+                    <td class="py-2 px-3">
+                        {% if tx.is_fraud_actual %}
+                            <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold">FRAUD</span>
+                        {% else %}
+                            <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-semibold">Clean</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination Controls -->
+    <div class="mt-4 flex flex-wrap justify-between items-center gap-4">
+        <div class="text-sm text-gray-500">
+            Showing <span id="startCount">{{ ((current_page - 1) * per_page) + 1 if transactions else 0 }}</span> - 
+            <span id="endCount">{{ ((current_page - 1) * per_page) + transactions|length }}</span> 
+            of <span id="totalCountDisplay">{{ total_transactions }}</span>
+        </div>
+        
+        <div class="flex flex-wrap items-center gap-2">
+            {% if has_prev %}
+                <a href="{{ url_for('model.training', dataset_id=selected_dataset_id, page=current_page - 1, date_start=date_start, date_end=date_end) }}" 
+                   class="px-3 py-1 border rounded-lg hover:bg-gray-50 transition">
+                    ◀ Previous
+                </a>
+            {% else %}
+                <span class="px-3 py-1 border rounded-lg text-gray-400 cursor-not-allowed">◀ Previous</span>
+            {% endif %}
+            
+            <div class="flex items-center gap-1">
+                <span class="text-sm text-gray-600">Page</span>
+                <input type="number" id="pageInput" 
+                       min="1" max="{{ total_pages }}" 
+                       value="{{ current_page }}"
+                       class="w-14 border rounded px-2 py-1 text-center focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <span class="text-sm text-gray-600">of {{ total_pages }}</span>
+                <button onclick="goToPage()" 
+                        class="px-3 py-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm">
+                    Go
+                </button>
+            </div>
+            
+            {% if has_next %}
+                <a href="{{ url_for('model.training', dataset_id=selected_dataset_id, page=current_page + 1, date_start=date_start, date_end=date_end) }}" 
+                   class="px-3 py-1 border rounded-lg hover:bg-gray-50 transition">
+                    Next ▶
+                </a>
+            {% else %}
+                <span class="px-3 py-1 border rounded-lg text-gray-400 cursor-not-allowed">Next ▶</span>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Quick Page Links -->
+    <div class="mt-3 flex flex-wrap gap-1 justify-center">
+        {% set start_page = [current_page - 2, 1]|max %}
+        {% set end_page = [current_page + 2, total_pages]|min %}
+        
+        {% if start_page > 1 %}
+            <a href="{{ url_for('model.training', dataset_id=selected_dataset_id, page=1, date_start=date_start, date_end=date_end) }}" 
+               class="px-3 py-1 border rounded-lg hover:bg-gray-50 transition text-sm">1</a>
+            {% if start_page > 2 %}
+                <span class="px-3 py-1 text-gray-400">…</span>
+            {% endif %}
+        {% endif %}
+        
+        {% for p in range(start_page, end_page + 1) %}
+            <a href="{{ url_for('model.training', dataset_id=selected_dataset_id, page=p, date_start=date_start, date_end=date_end) }}" 
+               class="px-3 py-1 border rounded-lg transition text-sm
+                      {% if p == current_page %}bg-blue-600 text-white{% else %}hover:bg-gray-50{% endif %}">
+                {{ p }}
+            </a>
+        {% endfor %}
+        
+        {% if end_page < total_pages %}
+            {% if end_page < total_pages - 1 %}
+                <span class="px-3 py-1 text-gray-400">…</span>
+            {% endif %}
+            <a href="{{ url_for('model.training', dataset_id=selected_dataset_id, page=total_pages, date_start=date_start, date_end=date_end) }}" 
+               class="px-3 py-1 border rounded-lg hover:bg-gray-50 transition text-sm">{{ total_pages }}</a>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="text-center py-8 text-gray-500">
+        <p>No transactions found in this dataset for the selected date range.</p>
+        <p class="text-sm mt-2">Try adjusting your date filters.</p>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ============================================================
+// 1. DATASET SELECTION - Navigate to view
+// ============================================================
+
+document.getElementById('datasetSelect').addEventListener('change', function() {
+    const datasetId = this.value;
+    if (datasetId) {
+        const dateStart = document.getElementById('dateStart').value;
+        const dateEnd = document.getElementById('dateEnd').value;
+        let url = `/models/training?dataset_id=${datasetId}`;
+        if (dateStart) url += `&date_start=${dateStart}`;
+        if (dateEnd) url += `&date_end=${dateEnd}`;
+        window.location.href = url;
+    } else {
+        window.location.href = `/models/training`;
+    }
+});
+
+// ============================================================
+// 2. GO TO SPECIFIC PAGE
+// ============================================================
+
+function goToPage() {
+    const input = document.getElementById('pageInput');
+    let page = parseInt(input.value);
+    const totalPages = {{ total_pages }};
+    
+    if (isNaN(page) || page < 1) {
+        page = 1;
+    } else if (page > totalPages) {
+        page = totalPages;
+    }
+    
+    input.value = page;
+    
+    const datasetId = {{ selected_dataset_id|default('null') }};
+    const dateStart = document.getElementById('dateStart').value;
+    const dateEnd = document.getElementById('dateEnd').value;
+    
+    let url = `/models/training?dataset_id=${datasetId}&page=${page}`;
+    if (dateStart) url += `&date_start=${dateStart}`;
+    if (dateEnd) url += `&date_end=${dateEnd}`;
+    
+    window.location.href = url;
+}
+
+// ============================================================
+// 3. ENTER KEY ON PAGE INPUT
+// ============================================================
+
+document.getElementById('pageInput')?.addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        goToPage();
+    }
+});
+
+// ============================================================
+// 4. DATE RANGE FILTERING - Auto-submit on change
+// ============================================================
+
+document.getElementById('dateStart')?.addEventListener('change', filterTransactions);
+document.getElementById('dateEnd')?.addEventListener('change', filterTransactions);
+
+function filterTransactions() {
+    const startDate = document.getElementById('dateStart').value;
+    const endDate = document.getElementById('dateEnd').value;
+    const datasetId = {{ selected_dataset_id|default('null') }};
+    
+    if (datasetId && startDate && endDate) {
+        window.location.href = `/models/training?dataset_id=${datasetId}&date_start=${startDate}&date_end=${endDate}`;
+    }
+}
+
+// ============================================================
+// 5. FORM SUBMISSION - AJAX (NO REDIRECT)
+// ============================================================
+
+let progressInterval = null;
+
+async function validateForm(event) {
+    event.preventDefault();
+    
+    const form = document.getElementById('trainForm');
+    const btn = document.getElementById('trainBtn');
+    const progressDiv = document.getElementById('trainingProgress');
+    const progressBar = document.getElementById('progressBar');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressStep = document.getElementById('progressStep');
+    const progressStatus = document.getElementById('progressStatus');
+    
+    // Validate dates
+    const startDate = document.getElementById('dateStart').value;
+    const endDate = document.getElementById('dateEnd').value;
+    
+    if (!startDate || !endDate) {
+        alert('Please select both start and end dates');
+        return false;
+    }
+    
+    if (startDate > endDate) {
+        alert('Start date must be before end date');
+        return false;
+    }
+    
+    // Disable button and show progress
+    btn.disabled = true;
+    btn.textContent = '⏳ Starting training...';
+    
+    // Show progress div
+    progressDiv.classList.remove('hidden');
+    progressBar.style.width = '0%';
+    progressPercent.textContent = '0%';
+    progressStep.textContent = 'Starting training...';
+    progressStatus.textContent = '';
+    
+    try {
+        // Collect form data
+        const formData = new FormData(form);
+        
+        // Send AJAX request
+        const response = await fetch('/models/train', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            progressStep.textContent = '✅ Training started!';
+            progressStatus.textContent = `Job ID: ${result.job_id}`;
+            btn.textContent = '⏳ Training in progress...';
+            
+            // Start polling for job status
+            if (result.job_id) {
+                pollJobStatus(result.job_id);
+            }
+        } else {
+            progressBar.style.width = '100%';
+            progressBar.classList.add('bg-red-600');
+            progressBar.classList.remove('bg-blue-600');
+            progressPercent.textContent = '❌';
+            progressStep.textContent = `❌ ${result.error || 'Training failed'}`;
+            progressStep.classList.add('text-red-600');
+            
+            btn.disabled = false;
+            btn.textContent = '🚀 Start Training';
+        }
+    } catch (error) {
+        progressBar.style.width = '100%';
+        progressBar.classList.add('bg-red-600');
+        progressBar.classList.remove('bg-blue-600');
+        progressPercent.textContent = '❌';
+        progressStep.textContent = `❌ Error: ${error.message}`;
+        progressStep.classList.add('text-red-600');
+        
+        btn.disabled = false;
+        btn.textContent = '🚀 Start Training';
+    }
+    
+    return false;
+}
+
+// ============================================================
+// 6. POLL JOB STATUS WITH PROGRESS
+// ============================================================
+
+function pollJobStatus(jobId) {
+    const progressDiv = document.getElementById('trainingProgress');
+    const progressBar = document.getElementById('progressBar');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressStep = document.getElementById('progressStep');
+    const progressStatus = document.getElementById('progressStatus');
+    const btn = document.getElementById('trainBtn');
+    
+    // Clear any existing interval
+    if (progressInterval) {
+        clearInterval(progressInterval);
+    }
+    
+    progressInterval = setInterval(async () => {
+        try {
+            const response = await fetch(`/models/job-status/${jobId}`);
+            const data = await response.json();
+            
+            console.log('Job status:', data);
+            
+            if (data.status === 'completed') {
+                clearInterval(progressInterval);
+                progressInterval = null;
+                
+                // Show completion
+                progressBar.style.width = '100%';
+                progressBar.classList.add('bg-green-600');
+                progressBar.classList.remove('bg-blue-600');
+                progressPercent.textContent = '100%';
+                progressStep.textContent = '✅ Training complete!';
+                progressStep.classList.remove('text-red-600');
+                progressStep.classList.add('text-green-600');
+                progressStatus.textContent = `F1 Score: ${data.f1_score || 'N/A'}`;
+                
+                btn.textContent = '✅ Training Complete!';
+                
+                // Refresh after 3 seconds
+                setTimeout(() => {
+                    window.location.reload();
+                }, 3000);
+                
+            } else if (data.status === 'failed') {
+                clearInterval(progressInterval);
+                progressInterval = null;
+                
+                // Show failure
+                progressBar.style.width = '100%';
+                progressBar.classList.add('bg-red-600');
+                progressBar.classList.remove('bg-blue-600');
+                progressPercent.textContent = '❌';
+                progressStep.textContent = `❌ Failed: ${data.error || 'Unknown error'}`;
+                progressStep.classList.add('text-red-600');
+                progressStatus.textContent = '';
+                
+                btn.disabled = false;
+                btn.textContent = '🚀 Start Training';
+                
+            } else if (data.status === 'started') {
+                // Update progress
+                const progress = data.progress || 0;
+                progressBar.style.width = `${progress}%`;
+                progressBar.classList.remove('bg-red-600', 'bg-green-600');
+                progressBar.classList.add('bg-blue-600');
+                progressPercent.textContent = `${progress}%`;
+                progressStep.textContent = data.current_step || 'Training in progress...';
+                progressStep.classList.remove('text-red-600', 'text-green-600');
+                progressStatus.textContent = data.message || '';
+                
+            } else if (data.status === 'queued') {
+                progressStep.textContent = '⏳ Waiting in queue...';
+                progressStatus.textContent = 'The job is queued and will start soon.';
+                
+            } else if (data.status === 'not_found') {
+                // Job might have been cleaned up
+                clearInterval(progressInterval);
+                progressInterval = null;
+                
+                progressStep.textContent = '⚠️ Job not found';
+                progressStatus.textContent = 'The job may have been cleaned up.';
+            }
+            
+        } catch (error) {
+            console.error('Error polling job status:', error);
+        }
+    }, 2000); // Poll every 2 seconds
+}
+
+// ============================================================
+// 7. OVERRIDE FORM SUBMISSION
+// ============================================================
+
+// Replace the form's onsubmit
+document.getElementById('trainForm').onsubmit = validateForm;
+
+// ============================================================
+// COLLAPSIBLE RANGE TOGGLE
+// ============================================================
+
+function toggleRange(id) {
+    const element = document.getElementById(id);
+    const arrow = document.getElementById('arrow_' + id);
+    
+    if (element.classList.contains('hidden')) {
+        element.classList.remove('hidden');
+        arrow.style.transform = 'rotate(180deg)';
+    } else {
+        element.classList.add('hidden');
+        arrow.style.transform = 'rotate(0deg)';
+    }
+}
+
+// Auto-expand first range by default
+document.addEventListener('DOMContentLoaded', function() {
+    const firstRange = document.getElementById('range_1');
+    const firstArrow = document.getElementById('arrow_range_1');
+    if (firstRange) {
+        firstRange.classList.remove('hidden');
+        if (firstArrow) {
+            firstArrow.style.transform = 'rotate(180deg)';
+        }
+    }
+});
+</script>
+{% endblock %}

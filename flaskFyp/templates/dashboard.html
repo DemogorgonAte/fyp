@@ -1,0 +1,772 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+    <!-- Progress Bar - Always shows when upload starts -->
+    <div id="uploadProgress" class="hidden mb-6">
+        <div class="bg-white rounded-lg shadow p-6 border border-blue-200">
+            <div class="flex justify-between items-center mb-4">
+                <div class="flex items-center gap-3">
+                    <div id="progressSpinner" class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+                    <h3 class="text-lg font-bold">Uploading & Processing</h3>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span id="progressStatus" class="text-sm font-semibold">Starting...</span>
+                    <button onclick="dismissProgress()" class="text-gray-400 hover:text-gray-600" title="Dismiss">
+                        <span class="material-symbols-outlined text-sm">close</span>
+                    </button>
+                </div>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-4 overflow-hidden">
+                <div id="progressBar" class="bg-blue-600 h-4 transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <div class="flex justify-between mt-2 text-sm text-gray-600">
+                <span id="progressText">Initializing...</span>
+                <span id="progressPercent">0%</span>
+            </div>
+            <div id="completeMessage" class="hidden mt-3 text-center">
+                <span class="text-green-600 font-semibold">✅ Complete!</span>
+                <p class="text-sm text-gray-500 mt-1">Redirecting...</p>
+            </div>
+            <div id="errorMessage" class="hidden mt-3 text-center">
+                <span class="text-red-600 font-semibold">❌ Error</span>
+                <p id="errorText" class="text-sm text-red-500 mt-1"></p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- User Profile Section -->
+    <section class="bg-surface-container-lowest border border-outline-variant p-8 rounded-xl shadow-sm flex items-center justify-between mb-8">
+        <div class="flex items-center gap-6">
+            <div class="relative">
+                <img alt="{{ user_name }} Profile" 
+                     class="w-20 h-20 rounded-full border-4 border-surface-container-low"
+                     src="{{ user_avatar or 'https://ui-avatars.com/api/?name=' + user_name|urlencode + '&background=random&size=80' }}">
+                <div class="absolute bottom-1 right-1 w-5 h-5 bg-tertiary-fixed border-2 border-surface-container-lowest rounded-full"></div>
+            </div>
+            <div>
+                <h2 class="font-headline-lg text-headline-lg text-primary">{{ user_name }}</h2>
+                <div class="flex items-center gap-4 mt-1">
+                    <span class="font-label-md text-label-md bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded-full uppercase tracking-tighter">
+                        {{ role|title }} • {{ department or 'Risk Compliance' }}
+                    </span>
+                    <span class="text-on-surface-variant flex items-center gap-1 font-body-sm text-body-sm">
+                        <span class="material-symbols-outlined text-[16px]">schedule</span>
+                        Last Login: {{ last_login or 'Today, 08:42 AM' }}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </section>
+    
+    <!-- Upload Sections -->
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <!-- Fraud Prediction Upload -->
+        <div class="bg-surface-container-lowest border border-outline-variant p-6 rounded-xl shadow-sm flex flex-col">
+            <div class="mb-6">
+                <h3 class="font-headline-md text-headline-md text-primary">Fraud Prediction Upload</h3>
+                <p class="text-on-surface-variant font-body-sm text-body-sm mt-1">Select a model and upload transaction data for fraud detection.</p>
+            </div>
+            
+            <form action="{{ url_for('model.predict_fraud') }}" method="POST" enctype="multipart/form-data" class="flex-1 flex flex-col" id="predictionForm">
+                <div class="mb-4">
+                    <label class="font-label-md text-label-md text-on-surface-variant block mb-2">Select Model:</label>
+                    <select id="modelSelector" name="model_id" class="w-full px-4 py-2 border border-outline-variant rounded-lg bg-surface-container-low focus:ring-2 focus:ring-primary-container focus:outline-none">
+                        <option value="">Loading models...</option>
+                    </select>
+                    <div id="modelInfo" class="mt-2 text-sm text-on-surface-variant"></div>
+                </div>
+                
+                <div id="dropZone" class="flex-1 flex flex-col justify-center border-2 border-dashed border-outline-variant rounded-lg p-6 bg-surface-container-low hover:border-primary transition-colors cursor-pointer"
+                     onclick="document.getElementById('fileInput').click()"
+                     ondragover="event.preventDefault(); handleDragOver(event)"
+                     ondragleave="event.preventDefault(); handleDragLeave(event)"
+                     ondrop="event.preventDefault(); handleDrop(event)">
+                    
+                    <div class="text-center" id="uploadPrompt">
+                        <span class="material-symbols-outlined text-4xl text-primary mb-2">analytics</span>
+                        <p class="font-label-md text-label-md text-primary">Drop CSV for analysis</p>
+                        <p class="text-[10px] text-on-surface-variant">Click to browse or drag &amp; drop</p>
+                        <p class="text-[10px] text-on-surface-variant">Max 100MB</p>
+                    </div>
+                    
+                    <div id="fileInfo" class="hidden">
+                        <div class="flex items-center justify-center gap-3 mb-2">
+                            <span class="material-symbols-outlined text-3xl text-green-600">description</span>
+                            <div class="text-left">
+                                <p id="fileName" class="font-label-md text-label-md text-primary font-semibold"></p>
+                                <p id="fileSize" class="text-[10px] text-on-surface-variant"></p>
+                            </div>
+                            <span class="text-green-600 text-sm font-medium">✓ Ready</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-3 mt-2">
+                            <button type="button" onclick="removeFile(event)" class="text-sm text-error hover:text-error-container transition-colors flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                Remove
+                            </button>
+                            <button type="button" onclick="replaceFile(event)" class="text-sm text-primary hover:text-on-primary-fixed-variant transition-colors flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[16px]">refresh</span>
+                                Replace
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <input id="fileInput" name="fraud_file" accept=".csv" class="hidden" type="file" required 
+                           onchange="handleFileSelect(event)">
+                </div>
+                
+                <div class="mt-6">
+                    <button type="submit" class="w-full bg-primary text-on-primary py-3 rounded font-label-md text-label-md hover:bg-on-primary-fixed-variant transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                            id="submitBtn" disabled>
+                        <span class="material-symbols-outlined text-[20px]">upload_file</span>
+                        Upload for Prediction
+                    </button>
+                    <p class="text-[10px] text-on-surface-variant mt-3 text-center italic">Results will be available in the Fraud Reports section.</p>
+                </div>
+            </form>
+        </div>
+        
+        <!-- Database Update Upload - Admin Only -->
+        {% if role == 'admin' %}
+        <div class="bg-surface-container-lowest border border-outline-variant p-6 rounded-xl shadow-sm flex flex-col">
+            <div class="mb-6">
+                <h3 class="font-headline-md text-headline-md text-primary">Dataset Training Upload</h3>
+                <p class="text-on-surface-variant font-body-sm text-body-sm mt-1">Append records to the training database for model refinement.</p>
+            </div>
+            <form action="{{ url_for('model.upload_training') }}" method="POST" enctype="multipart/form-data" class="flex-1 flex flex-col" id="dbForm">
+                <div id="dbDropZone" class="flex-1 flex flex-col justify-center border-2 border-dashed border-outline-variant rounded-lg p-6 bg-surface-container-low hover:border-primary transition-colors cursor-pointer"
+                    onclick="document.getElementById('dbFileInput').click()"
+                    ondragover="event.preventDefault(); handleDbDragOver(event)"
+                    ondragleave="event.preventDefault(); handleDbDragLeave(event)"
+                    ondrop="event.preventDefault(); handleDbDrop(event)">
+                    
+                    <div class="text-center" id="dbUploadPrompt">
+                        <span class="material-symbols-outlined text-4xl text-primary mb-2">database</span>
+                        <p class="font-label-md text-label-md text-primary">Drop CSV for database sync</p>
+                        <p class="text-[10px] text-on-surface-variant">Click to browse or drag &amp; drop</p>
+                        <p class="text-[10px] text-on-surface-variant">Max 500MB</p>
+                    </div>
+                    
+                    <div id="dbFileInfo" class="hidden">
+                        <div class="flex items-center justify-center gap-3 mb-2">
+                            <span class="material-symbols-outlined text-3xl text-green-600">description</span>
+                            <div class="text-left">
+                                <p id="dbFileName" class="font-label-md text-label-md text-primary font-semibold"></p>
+                                <p id="dbFileSize" class="text-[10px] text-on-surface-variant"></p>
+                            </div>
+                            <span class="text-green-600 text-sm font-medium">✓ Ready</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-3 mt-2">
+                            <button type="button" onclick="removeDbFile(event)" class="text-sm text-error hover:text-error-container transition-colors flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                Remove
+                            </button>
+                            <button type="button" onclick="replaceDbFile(event)" class="text-sm text-primary hover:text-on-primary-fixed-variant transition-colors flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[16px]">refresh</span>
+                                Replace
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <input id="dbFileInput" name="training_file" accept=".csv" class="hidden" type="file" required 
+                        onchange="handleDbFileSelect(event)">
+                </div>
+                <div class="mt-6">
+                    <button type="submit" class="w-full bg-primary text-on-primary py-3 rounded font-label-md text-label-md hover:bg-on-primary-fixed-variant transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                            id="dbSubmitBtn" disabled>
+                        <span class="material-symbols-outlined text-[20px]">sync_saved_locally</span>
+                        Upload &amp; Update Database
+                    </button>
+                    <p class="text-[10px] text-on-surface-variant mt-3 text-center italic">Processed data is used to retrain the neural network.</p>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+        
+    </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ============================================================
+// Model Selection
+// ============================================================
+
+document.addEventListener('DOMContentLoaded', function() {
+    const selector = document.getElementById('modelSelector');
+    const infoDiv = document.getElementById('modelInfo');
+    
+    fetch("{{ url_for('model.available_models') }}")
+        .then(response => response.json())
+        .then(models => {
+            selector.innerHTML = '';
+            
+            if (models.length === 0) {
+                selector.innerHTML = '<option value="">No models available</option>';
+                infoDiv.innerHTML = '<span class="text-yellow-600">⚠️ No models available. Please contact admin.</span>';
+                return;
+            }
+            
+            models.forEach(model => {
+                const option = document.createElement('option');
+                option.value = model.id;
+                const f1 = (model.performance.f1_score * 100).toFixed(1);
+                const range = model.date_range || {};
+                const label = range.start && range.end 
+                    ? `${range.start} → ${range.end}`
+                    : model.model_id;
+                option.textContent = `${label} (v${model.version}) - F1: ${f1}%`;
+                if (model.is_deployed) {
+                    option.textContent += ' ★';
+                }
+                selector.appendChild(option);
+            });
+            
+            if (models.length > 0) {
+                const firstModel = models[0];
+                selector.value = firstModel.id;
+                updateModelInfo(firstModel);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading models:', error);
+            selector.innerHTML = '<option value="">Error loading models</option>';
+            infoDiv.innerHTML = '<span class="text-red-600">❌ Error loading models. Please refresh.</span>';
+        });
+    
+    // Check for existing uploads on page load
+    fetch("{{ url_for('model.pending_uploads') }}")
+        .then(response => response.json())
+        .then(data => {
+            if (data.datasets && data.datasets.length > 0) {
+                const activeDataset = data.datasets.find(d => 
+                    d.status === 'pending' || d.status === 'processing'
+                );
+                if (activeDataset) {
+                    startProgressPolling(activeDataset.id);
+                }
+            }
+        })
+        .catch(error => console.error('Error checking pending uploads:', error));
+});
+
+document.getElementById('modelSelector').addEventListener('change', function() {
+    const selectedId = this.value;
+    if (!selectedId) return;
+    
+    fetch("{{ url_for('model.available_models') }}")
+        .then(response => response.json())
+        .then(models => {
+            const model = models.find(m => m.id == selectedId);
+            if (model) {
+                updateModelInfo(model);
+            }
+        });
+});
+
+function updateModelInfo(model) {
+    const infoDiv = document.getElementById('modelInfo');
+    const f1 = (model.performance.f1_score * 100).toFixed(1);
+    const precision = (model.performance.precision * 100).toFixed(1);
+    const recall = (model.performance.recall * 100).toFixed(1);
+    
+    infoDiv.innerHTML = `
+        <div class="flex flex-wrap items-center gap-3 mt-1">
+            <span class="text-green-600 font-medium">✅ ${model.model_id}</span>
+            <span class="text-on-surface-variant">F1: <strong>${f1}%</strong></span>
+            <span class="text-on-surface-variant">Precision: <strong>${precision}%</strong></span>
+            <span class="text-on-surface-variant">Recall: <strong>${recall}%</strong></span>
+            <span class="text-on-surface-variant">Threshold: <strong>${model.threshold}</strong></span>
+            ${model.is_deployed ? '<span class="bg-blue-500 text-white text-xs px-2 py-0.5 rounded-full">Production</span>' : ''}
+        </div>
+    `;
+}
+
+// ============================================================
+// File Upload Handlers
+// ============================================================
+
+let selectedFile = null;
+let selectedDbFile = null;
+
+function handleFileSelect(event) {
+    const file = event.target.files[0];
+    if (file) {
+        selectedFile = file;
+        showFileInfo(file);
+        document.getElementById('submitBtn').disabled = false;
+    }
+}
+
+function handleDragOver(event) {
+    event.preventDefault();
+    document.getElementById('dropZone').classList.add('border-primary', 'bg-primary-container/10');
+}
+
+function handleDragLeave(event) {
+    event.preventDefault();
+    document.getElementById('dropZone').classList.remove('border-primary', 'bg-primary-container/10');
+}
+
+function handleDrop(event) {
+    event.preventDefault();
+    const dropZone = document.getElementById('dropZone');
+    dropZone.classList.remove('border-primary', 'bg-primary-container/10');
+    
+    const files = event.dataTransfer.files;
+    if (files.length > 0) {
+        const file = files[0];
+        if (file.name.toLowerCase().endsWith('.csv')) {
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(file);
+            const fileInput = document.getElementById('fileInput');
+            fileInput.files = dataTransfer.files;
+            
+            selectedFile = file;
+            showFileInfo(file);
+            document.getElementById('submitBtn').disabled = false;
+        } else {
+            alert('Please upload a CSV file');
+        }
+    }
+}
+
+function showFileInfo(file) {
+    const prompt = document.getElementById('uploadPrompt');
+    const fileInfo = document.getElementById('fileInfo');
+    const fileName = document.getElementById('fileName');
+    const fileSize = document.getElementById('fileSize');
+    
+    prompt.classList.add('hidden');
+    fileInfo.classList.remove('hidden');
+    fileName.textContent = file.name;
+    fileSize.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function removeFile(event) {
+    event.stopPropagation();
+    const prompt = document.getElementById('uploadPrompt');
+    const fileInfo = document.getElementById('fileInfo');
+    const fileInput = document.getElementById('fileInput');
+    
+    fileInput.value = '';
+    selectedFile = null;
+    prompt.classList.remove('hidden');
+    fileInfo.classList.add('hidden');
+    document.getElementById('submitBtn').disabled = true;
+}
+
+function replaceFile(event) {
+    event.stopPropagation();
+    document.getElementById('fileInput').click();
+}
+
+function handleDbFileSelect(event) {
+    const file = event.target.files[0];
+    if (file) {
+        selectedDbFile = file;
+        showDbFileInfo(file);
+        document.getElementById('dbSubmitBtn').disabled = false;
+    }
+}
+
+function handleDbDragOver(event) {
+    event.preventDefault();
+    document.getElementById('dbDropZone').classList.add('border-primary', 'bg-primary-container/10');
+}
+
+function handleDbDragLeave(event) {
+    event.preventDefault();
+    document.getElementById('dbDropZone').classList.remove('border-primary', 'bg-primary-container/10');
+}
+
+function handleDbDrop(event) {
+    event.preventDefault();
+    const dropZone = document.getElementById('dbDropZone');
+    dropZone.classList.remove('border-primary', 'bg-primary-container/10');
+    
+    const files = event.dataTransfer.files;
+    if (files.length > 0) {
+        const file = files[0];
+        if (file.name.toLowerCase().endsWith('.csv')) {
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(file);
+            const fileInput = document.getElementById('dbFileInput');
+            fileInput.files = dataTransfer.files;
+            
+            selectedDbFile = file;
+            showDbFileInfo(file);
+            document.getElementById('dbSubmitBtn').disabled = false;
+        } else {
+            alert('Please upload a CSV file');
+        }
+    }
+}
+
+function showDbFileInfo(file) {
+    const prompt = document.getElementById('dbUploadPrompt');
+    const fileInfo = document.getElementById('dbFileInfo');
+    const fileName = document.getElementById('dbFileName');
+    const fileSize = document.getElementById('dbFileSize');
+    
+    prompt.classList.add('hidden');
+    fileInfo.classList.remove('hidden');
+    fileName.textContent = file.name;
+    fileSize.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function removeDbFile(event) {
+    event.stopPropagation();
+    const prompt = document.getElementById('dbUploadPrompt');
+    const fileInfo = document.getElementById('dbFileInfo');
+    const fileInput = document.getElementById('dbFileInput');
+    
+    fileInput.value = '';
+    selectedDbFile = null;
+    prompt.classList.remove('hidden');
+    fileInfo.classList.add('hidden');
+    document.getElementById('dbSubmitBtn').disabled = true;
+}
+
+function replaceDbFile(event) {
+    event.stopPropagation();
+    document.getElementById('dbFileInput').click();
+}
+
+// ============================================================
+// Prevent default drag behaviors
+// ============================================================
+
+document.addEventListener('dragover', function(e) {
+    e.preventDefault();
+});
+
+document.addEventListener('drop', function(e) {
+    e.preventDefault();
+});
+
+// ============================================================
+// PROGRESS SYSTEM - Fixed
+// ============================================================
+
+let progressInterval = null;
+let currentDatasetId = null;
+let isPolling = false;
+
+function showProgress(status_text, progress_percent, detail_text) {
+    const div = document.getElementById('uploadProgress');
+    div.classList.remove('hidden');
+    
+    document.getElementById('progressStatus').textContent = status_text;
+    document.getElementById('progressBar').style.width = `${progress_percent}%`;
+    document.getElementById('progressPercent').textContent = `${progress_percent}%`;
+    document.getElementById('progressText').textContent = detail_text;
+    
+    // Reset spinner state
+    const spinner = document.getElementById('progressSpinner');
+    spinner.className = 'animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600';
+    
+    // Reset complete/error messages
+    document.getElementById('completeMessage').classList.add('hidden');
+    document.getElementById('errorMessage').classList.add('hidden');
+}
+
+function hideProgress() {
+    const div = document.getElementById('uploadProgress');
+    div.classList.add('hidden');
+    
+    if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+        isPolling = false;
+        currentDatasetId = null;
+    }
+    
+    // Reset progress bar
+    document.getElementById('progressBar').style.width = '0%';
+    document.getElementById('progressPercent').textContent = '0%';
+    document.getElementById('progressText').textContent = '';
+    document.getElementById('completeMessage').classList.add('hidden');
+    document.getElementById('errorMessage').classList.add('hidden');
+    document.getElementById('progressStatus').className = 'text-sm font-semibold';
+    
+    // Reset spinner
+    const spinner = document.getElementById('progressSpinner');
+    spinner.className = 'animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600';
+}
+
+function dismissProgress() {
+    // Stop polling
+    if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+        isPolling = false;
+    }
+    // Hide the progress bar
+    hideProgress();
+    // Reset any stuck state
+    currentDatasetId = null;
+}
+
+function showComplete(datasetId, uploadType) {
+    document.getElementById('progressStatus').textContent = '✅ Complete!';
+    document.getElementById('progressStatus').className = 'text-sm text-green-600 font-semibold';
+    document.getElementById('progressBar').className = 'bg-green-600 h-4 transition-all duration-500';
+    document.getElementById('progressBar').style.width = '100%';
+    document.getElementById('progressPercent').textContent = '100%';
+    document.getElementById('completeMessage').classList.remove('hidden');
+    
+    // Stop spinner
+    const spinner = document.getElementById('progressSpinner');
+    spinner.className = 'hidden';
+    
+    // Stop polling
+    if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+        isPolling = false;
+    }
+    
+    setTimeout(() => {
+        if (uploadType === 'training') {
+            window.location.href = `/models/training-data/${datasetId}`;
+        } else {
+            window.location.href = `/fraud-reports`;
+        }
+    }, 2000);
+}
+
+function showError(message) {
+    document.getElementById('progressStatus').textContent = '❌ Error';
+    document.getElementById('progressStatus').className = 'text-sm text-red-600 font-semibold';
+    document.getElementById('progressBar').className = 'bg-red-600 h-4 transition-all duration-500';
+    document.getElementById('progressBar').style.width = '100%';
+    document.getElementById('progressPercent').textContent = '100%';
+    document.getElementById('errorText').textContent = message;
+    document.getElementById('errorMessage').classList.remove('hidden');
+    
+    // Stop spinner
+    const spinner = document.getElementById('progressSpinner');
+    spinner.className = 'hidden';
+    
+    // Stop polling
+    if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+        isPolling = false;
+    }
+    
+    // Auto hide after 5 seconds
+    setTimeout(() => {
+        if (!document.getElementById('uploadProgress').classList.contains('hidden')) {
+            hideProgress();
+        }
+    }, 5000);
+}
+
+function checkProgress(datasetId) {
+    fetch(`/models/upload-progress/${datasetId}`)
+        .then(response => {
+            if (!response.ok) {
+                if (response.status === 404) {
+                    // Dataset not found - stop polling
+                    if (progressInterval) {
+                        clearInterval(progressInterval);
+                        progressInterval = null;
+                        isPolling = false;
+                    }
+                    hideProgress();
+                    return;
+                }
+                throw new Error('Network error');
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (!data) {
+                hideProgress();
+                return;
+            }
+            
+            // If dataset is completed or failed, stop polling
+            if (data.status === 'completed') {
+                showComplete(data.id, data.upload_type);
+                return;
+            }
+            
+            if (data.status === 'failed') {
+                showError(data.error || 'Processing failed');
+                return;
+            }
+            
+            // Show progress for pending/processing
+            if (data.status === 'pending') {
+                showProgress('⏳ Queued...', 5, 'Waiting for processing to start...');
+            } else if (data.status === 'processing') {
+                const progress = data.progress || 0;
+                const statusText = `🔄 Processing... ${progress}%`;
+                const detailText = data.total_rows > 0 
+                    ? `${data.processed_rows || 0} / ${data.total_rows} rows processed`
+                    : 'Processing data...';
+                showProgress(statusText, Math.max(progress, 10), detailText);
+            } else {
+                // Unknown status - hide progress
+                hideProgress();
+            }
+        })
+        .catch(error => {
+            console.error('Progress check error:', error);
+            // Don't hide on error - keep trying
+        });
+}
+
+function startProgressPolling(datasetId) {
+    // Stop any existing polling first
+    if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+        isPolling = false;
+    }
+    
+    // Don't start if already polling the same dataset
+    if (currentDatasetId === datasetId && isPolling) {
+        return;
+    }
+    
+    isPolling = true;
+    currentDatasetId = datasetId;
+    
+    // Show initial progress
+    showProgress('⏳ Starting...', 2, 'Initializing upload...');
+    
+    // Check immediately
+    checkProgress(datasetId);
+    
+    // Start polling every 2 seconds
+    progressInterval = setInterval(() => checkProgress(datasetId), 2000);
+}
+
+// ============================================================
+// Clean up on page unload
+// ============================================================
+
+window.addEventListener('beforeunload', function() {
+    if (progressInterval) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+        isPolling = false;
+    }
+});
+
+// ============================================================
+// AJAX FORM SUBMISSIONS
+// ============================================================
+
+// Database/Training Form
+document.getElementById('dbForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const fileInput = document.getElementById('dbFileInput');
+    if (!fileInput.files || fileInput.files.length === 0) {
+        alert('Please select a file first');
+        return;
+    }
+    
+    const formData = new FormData(this);
+    const submitBtn = document.getElementById('dbSubmitBtn');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '⏳ Uploading...';
+    
+    // Show progress immediately
+    showProgress('⏳ Uploading...', 10, 'Sending file to server...');
+    
+    fetch(this.action, {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            if (data.dataset_id) {
+                startProgressPolling(data.dataset_id);
+                // Reset form
+                fileInput.value = '';
+                selectedDbFile = null;
+                document.getElementById('dbUploadPrompt').classList.remove('hidden');
+                document.getElementById('dbFileInfo').classList.add('hidden');
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = 'Upload & Update Database';
+            }
+        } else {
+            showError(data.error || 'Upload failed');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = 'Upload & Update Database';
+        }
+    })
+    .catch(error => {
+        console.error('Upload error:', error);
+        showError('Network error occurred. Please try again.');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = 'Upload & Update Database';
+    });
+});
+
+// Prediction Form
+document.getElementById('predictionForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const modelSelector = document.getElementById('modelSelector');
+    if (!modelSelector.value) {
+        alert('Please select a model first');
+        return;
+    }
+    
+    const fileInput = document.getElementById('fileInput');
+    if (!fileInput.files || fileInput.files.length === 0) {
+        alert('Please select a file first');
+        return;
+    }
+    
+    const formData = new FormData(this);
+    const submitBtn = document.getElementById('submitBtn');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '⏳ Uploading...';
+    
+    // Show progress immediately
+    showProgress('⏳ Uploading...', 10, 'Sending file to server...');
+    
+    fetch(this.action, {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            if (data.dataset_id) {
+                startProgressPolling(data.dataset_id);
+                // Reset form
+                fileInput.value = '';
+                selectedFile = null;
+                document.getElementById('uploadPrompt').classList.remove('hidden');
+                document.getElementById('fileInfo').classList.add('hidden');
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = 'Upload for Prediction';
+            }
+        } else {
+            showError(data.error || 'Upload failed');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = 'Upload for Prediction';
+        }
+    })
+    .catch(error => {
+        console.error('Upload error:', error);
+        showError('Network error occurred. Please try again.');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = 'Upload for Prediction';
+    });
+});
+</script>
+{% endblock %}

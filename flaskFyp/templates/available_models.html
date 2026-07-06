@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+
+{% block title %}Available Models - Fraud Detection System{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-on-surface flex items-center gap-3">
+            Available Models
+        </h1>
+        <p class="text-on-surface-variant mt-2">Browse and manage all available fraud detection models</p>
+    </div>
+
+    <!-- Stats -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        <div class="bg-surface rounded-xl shadow-sm p-5 border border-outline-variant">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-on-surface-variant uppercase tracking-wider">Total Models</p>
+                    <p class="text-2xl font-bold text-on-surface">{{ total_models }}</p>
+                </div>
+                <div class="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
+                    <span class="material-symbols-outlined text-primary">model_training</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-surface rounded-xl shadow-sm p-5 border border-outline-variant">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-on-surface-variant uppercase tracking-wider">Best F1-Score</p>
+                    <p class="text-2xl font-bold text-on-surface">
+                        {% if models %}
+                            {% set best_f1 = models|map(attribute='performance.f1_score')|max %}
+                            {{ "%.4f"|format(best_f1) if best_f1 else 'N/A' }}
+                        {% else %}
+                            N/A
+                        {% endif %}
+                    </p>
+                </div>
+                <div class="w-10 h-10 bg-emerald-500/10 rounded-full flex items-center justify-center">
+                    <span class="material-symbols-outlined text-emerald-500">trending_up</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Models Grouped by Date Range -->
+    {% if models %}
+        {% set grouped_models = {} %}
+        {% for model in models %}
+            {% set range_key = model.date_range.start ~ '_' ~ model.date_range.end if model.date_range else 'no_range' %}
+            {% if range_key not in grouped_models %}
+                {% set _ = grouped_models.update({range_key: {'range': model.date_range, 'models': []}}) %}
+            {% endif %}
+            {% set _ = grouped_models[range_key]['models'].append(model) %}
+        {% endfor %}
+
+        <div class="space-y-4">
+            {% for range_key, group in grouped_models.items() %}
+                <div class="bg-surface rounded-xl shadow-sm border border-outline-variant overflow-hidden">
+                    <!-- Range Header - Toggle -->
+                    <button onclick="toggleRange('range_{{ loop.index }}')" 
+                            class="w-full text-left px-6 py-4 bg-surface-container hover:bg-surface-container-high transition-colors flex justify-between items-center">
+                        <div class="flex items-center gap-4">
+                            <span class="material-symbols-outlined text-primary">calendar_today</span>
+                            <div>
+                                <div class="font-semibold text-on-surface">
+                                    {% if group.range %}
+                                        {{ group.range.start }} → {{ group.range.end }}
+                                    {% else %}
+                                        No Date Range
+                                    {% endif %}
+                                </div>
+                                <div class="text-xs text-on-surface-variant">
+                                    {{ group.models|length }} model(s) in this range
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-full font-medium">
+                                {{ group.models|length }} model(s)
+                            </span>
+                            <span id="arrow_range_{{ loop.index }}" class="material-symbols-outlined text-on-surface-variant transition-transform duration-200">
+                                expand_more
+                            </span>
+                        </div>
+                    </button>
+
+                    <!-- Models in this Range -->
+                    <div id="range_{{ loop.index }}" class="{% if loop.index != 1 %}hidden{% endif %} divide-y divide-outline-variant/50">
+                        {% for model in group.models %}
+                            <div class="p-4 hover:bg-surface-container/30 transition-colors">
+                                <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <!-- Left: Model Info -->
+                                    <div class="flex-1 min-w-0">
+                                        <div class="flex items-center gap-3 flex-wrap">
+                                            <span class="font-semibold text-on-surface">{{ model.model_id }}</span>
+                                            <span class="text-xs text-on-surface-variant">v{{ model.version }}</span>
+                                            
+                                            {% if model.is_deployed %}
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded-full">
+                                                    <span class="material-symbols-outlined text-sm">verified</span>
+                                                    Deployed
+                                                </span>
+                                            {% else %}
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-medium rounded-full">
+                                                    <span class="material-symbols-outlined text-sm">check_circle</span>
+                                                    Active
+                                                </span>
+                                            {% endif %}
+                                        </div>
+                                        
+                                        <!-- Metrics -->
+                                        <div class="flex flex-wrap items-center gap-3 mt-2">
+                                            <span class="text-xs bg-surface-container/50 px-2 py-0.5 rounded">
+                                                F1: <strong>{{ "%.4f"|format(model.performance.f1_score) if model.performance.f1_score else 'N/A' }}</strong>
+                                            </span>
+                                            <span class="text-xs bg-surface-container/50 px-2 py-0.5 rounded">
+                                                Precision: <strong>{{ "%.4f"|format(model.performance.precision) if model.performance.precision else 'N/A' }}</strong>
+                                            </span>
+                                            <span class="text-xs bg-surface-container/50 px-2 py-0.5 rounded">
+                                                Recall: <strong>{{ "%.4f"|format(model.performance.recall) if model.performance.recall else 'N/A' }}</strong>
+                                            </span>
+                                            <span class="text-xs bg-surface-container/50 px-2 py-0.5 rounded">
+                                                PR-AUC: <strong>{{ "%.4f"|format(model.performance.pr_auc) if model.performance.pr_auc else 'N/A' }}</strong>
+                                            </span>
+                                            <span class="text-xs bg-surface-container/50 px-2 py-0.5 rounded">
+                                                Threshold: <strong>{{ "%.4f"|format(model.threshold) if model.threshold else '0.5' }}</strong>
+                                            </span>
+                                        </div>
+                                        
+                                        <!-- Metadata -->
+                                        <div class="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-on-surface-variant">
+                                            <span class="flex items-center gap-1">
+                                                <span class="material-symbols-outlined text-[14px]">person</span>
+                                                {{ model.trained_by|capitalize if model.trained_by else 'Admin' }}
+                                            </span>
+                                            <span class="flex items-center gap-1">
+                                                <span class="material-symbols-outlined text-[14px]">event</span>
+                                                {{ model.trained_at[:10] if model.trained_at else 'N/A' }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Right: Actions -->
+                                    <div class="flex items-center gap-1 flex-shrink-0">
+                                        <a href="{{ url_for('model.model_report', model_id=model.id) }}" 
+                                           class="inline-flex items-center gap-1 px-3 py-1.5 bg-primary text-on-primary rounded-lg hover:bg-primary-hover transition-colors text-xs font-medium">
+                                            <span class="material-symbols-outlined text-sm">description</span>
+                                            Report
+                                        </a>
+                                        
+                                        <!-- Delete Button - Admin Only -->
+                                        {% if is_admin %}
+                                            <form method="POST" action="{{ url_for('model.delete_model', model_id=model.id) }}" class="inline" 
+                                                  onsubmit="return confirm('⚠️ Are you sure you want to delete model {{ model.model_id }}? This action cannot be undone.');">
+                                                <button type="submit" 
+                                                        class="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition-colors text-xs font-medium border border-red-200 hover:border-red-300"
+                                                        title="Delete model">
+                                                    <span class="material-symbols-outlined text-sm">delete</span>
+                                                    Delete
+                                                </button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <!-- Empty State -->
+        <div class="text-center py-16 bg-surface rounded-xl border border-outline-variant">
+            <div class="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <span class="material-symbols-outlined text-5xl text-gray-400">model_training</span>
+            </div>
+            <h3 class="text-xl font-semibold text-on-surface mt-4">No Models Available</h3>
+            <p class="text-on-surface-variant mt-2 max-w-md mx-auto">There are currently no active models for prediction.</p>
+            <p class="text-on-surface-variant text-sm">Please contact your administrator to deploy a model.</p>
+        </div>
+    {% endif %}
+</div>
+
+<script>
+// ============================================================
+// COLLAPSIBLE RANGE TOGGLE
+// ============================================================
+
+function toggleRange(id) {
+    const element = document.getElementById(id);
+    const arrow = document.getElementById('arrow_' + id);
+    
+    if (element) {
+        if (element.classList.contains('hidden')) {
+            element.classList.remove('hidden');
+            if (arrow) {
+                arrow.style.transform = 'rotate(180deg)';
+            }
+        } else {
+            element.classList.add('hidden');
+            if (arrow) {
+                arrow.style.transform = 'rotate(0deg)';
+            }
+        }
+    }
+}
+
+// Auto-expand first range by default
+document.addEventListener('DOMContentLoaded', function() {
+    const firstRange = document.getElementById('range_1');
+    const firstArrow = document.getElementById('arrow_range_1');
+    if (firstRange) {
+        firstRange.classList.remove('hidden');
+        if (firstArrow) {
+            firstArrow.style.transform = 'rotate(180deg)';
+        }
+    }
+});
+</script>
+{% endblock %}

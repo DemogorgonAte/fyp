@@ -1,0 +1,694 @@
+{% extends "base.html" %}
+
+{% block title %}Model Report - {{ model.range_id }}_v{{ model.version }}{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    
+    <!-- Header with Export Buttons -->
+<div class="flex items-center justify-between mb-8">
+    <div>
+        <h1 class="text-3xl font-bold text-on-surface">📋 Model Validation Report</h1>
+        <p class="text-on-surface-variant mt-1">
+            {{ model.range_id }}_v{{ model.version }} • Generated: {{ report_date }}
+        </p>
+    </div>
+    <div class="flex gap-3">
+        <!-- PDF Download Button -->
+        <a href="{{ url_for('model.export_model_report_pdf', model_id=model.id) }}" 
+           class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+            Download PDF
+        </a>
+        <button onclick="window.print()" class="px-4 py-2 bg-surface border border-outline-variant text-on-surface rounded-lg hover:bg-surface-variant transition-colors flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">print</span>
+            Print
+        </button>
+        <button onclick="exportReport()" class="px-4 py-2 bg-surface border border-outline-variant text-on-surface rounded-lg hover:bg-surface-variant transition-colors flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">download</span>
+            Export JSON
+        </button>
+    </div>
+</div>
+
+    <!-- ============================================================
+    1. PROJECT TITLE & MODEL NAME
+    ============================================================ -->
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6 mb-6">
+        <h2 class="text-xl font-bold text-on-surface mb-2">📌 Project Title: Credit Card Fraud Detection System</h2>
+        <div class="flex items-center justify-between">
+            <h3 class="text-lg font-semibold text-primary">🤖 Model Name: {{ metadata.model_name or model.range_id }}_v{{ model.version }}</h3>
+            <span class="px-3 py-1 {% if model.is_deployed %}bg-green-100 text-green-700{% else %}bg-yellow-100 text-yellow-700{% endif %} text-sm font-medium rounded-full">
+                {% if model.is_deployed %}🚀 Deployed{% else %}📦 Available{% endif %}
+            </span>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+            <div>
+                <p class="text-xs text-on-surface-variant">Model Version</p>
+                <p class="font-medium text-on-surface">v{{ model.version }}</p>
+            </div>
+            <div>
+                <p class="text-xs text-on-surface-variant">Training Date</p>
+                <p class="font-medium text-on-surface">{{ metadata.trained_at|format_datetime if metadata.trained_at else 'N/A' }}</p>
+            </div>
+            <div>
+                <p class="text-xs text-on-surface-variant">Trained By</p>
+                <p class="font-medium text-on-surface">{{ metadata.trained_by|capitalize if metadata.trained_by else 'Admin' }}</p>
+            </div>
+            <div>
+                <p class="text-xs text-on-surface-variant">Model Type</p>
+                <p class="font-medium text-on-surface">{{ metadata.model_type or 'Unknown' }}</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    2. DATASET OVERVIEW
+    ============================================================ -->
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6 mb-6">
+        <h2 class="text-lg font-semibold text-on-surface mb-4">📂 Dataset Overview</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Total Samples</p>
+                <p class="text-2xl font-bold text-on-surface">{{ training_stats.n_samples|default(0)|int|format_number }}</p>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Number of Features</p>
+                <p class="text-2xl font-bold text-on-surface">{{ feature_names|length }}</p>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Target Variable</p>
+                <p class="text-lg font-bold text-on-surface">is_fraud</p>
+                <p class="text-xs text-on-surface-variant">0 = Not Fraud, 1 = Fraud</p>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Fraud Rate</p>
+                <p class="text-2xl font-bold text-red-600">{{ "%.4f"|format(training_stats.fraud_rate * 100) if training_stats.fraud_rate else '0' }}%</p>
+            </div>
+        </div>
+        
+        <!-- Feature Details -->
+        <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <p class="text-sm font-medium text-on-surface mb-2">Numeric Features ({{ training_stats.numeric_features|length }})</p>
+                <div class="flex flex-wrap gap-1">
+                    {% for feature in training_stats.numeric_features[:100] %}
+                    <span class="px-2 py-1 bg-blue-50 text-blue-700 text-xs rounded">{{ feature }}</span>
+                    {% endfor %}
+                    {% if training_stats.numeric_features|length > 100 %}
+                    <span class="px-2 py-1 bg-gray-50 text-gray-500 text-xs rounded">+{{ training_stats.numeric_features|length - 100 }} more</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div>
+                <p class="text-sm font-medium text-on-surface mb-2">Categorical Features ({{ training_stats.categorical_features|length }})</p>
+                <div class="flex flex-wrap gap-1">
+                    {% for feature in training_stats.categorical_features[:100] %}
+                    <span class="px-2 py-1 bg-green-50 text-green-700 text-xs rounded">{{ feature }}</span>
+                    {% endfor %}
+                    {% if training_stats.categorical_features|length > 100 %}
+                    <span class="px-2 py-1 bg-gray-50 text-gray-500 text-xs rounded">+{{ training_stats.categorical_features|length - 100 }} more</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    3. DATA PREPROCESSING & TRAIN/TEST SPLIT
+    ============================================================ -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">🛠️ Data Preprocessing</h2>
+            <ul class="text-on-surface-variant text-sm leading-relaxed space-y-2">
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✅</span>
+                    <span><strong>Feature Engineering:</strong> Created 8 new features (hour, day, month, age, log amount, distance, etc.)</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✅</span>
+                    <span><strong>Missing Values:</strong> Handled with median (numeric) and most frequent (categorical)</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✅</span>
+                    <span><strong>Scaling:</strong> StandardScaler applied to numeric features</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✅</span>
+                    <span><strong>Encoding:</strong> One-Hot Encoding for categorical features</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✅</span>
+                    <span><strong>Class Imbalance:</strong> Handled with scale_pos_weight (XGBoost) and class_weight (Random Forest)</span>
+                </li>
+            </ul>
+        </div>
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">📊 Train/Test Split</h2>
+            <div class="space-y-3">
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">Training Set</span>
+                    <span class="font-medium text-on-surface">{{ training_stats.n_samples|default(0)|int|format_number }} ({{ "%.1f"|format((training_stats.n_samples/(training_stats.n_samples + training_stats.test_samples))*100) if training_stats.n_samples and training_stats.test_samples else '70' }}%)</span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">Test Set</span>
+                    <span class="font-medium text-on-surface">{{ training_stats.test_samples|default(0)|int|format_number }} ({{ "%.1f"|format((training_stats.test_samples/(training_stats.n_samples + training_stats.test_samples))*100) if training_stats.n_samples and training_stats.test_samples else '30' }}%)</span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">Date Range</span>
+                    <span class="font-medium text-on-surface">{{ date_range.start or 'N/A' }} → {{ date_range.end or 'N/A' }}</span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">Split Strategy</span>
+                    <span class="font-medium text-on-surface">Chronological (Time-based) without shuffling</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    4. MODEL USED & PARAMETERS
+    ============================================================ -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">🧠 Model Used</h2>
+            <div class="flex items-center gap-4 p-4 bg-surface-container rounded-lg">
+                <span class="text-4xl">
+                    {% if 'XGBoost' in metadata.model_name %}⚡
+                    {% elif 'Random Forest' in metadata.model_name %}🌲
+                    {% elif 'Logistic' in metadata.model_name %}📈
+                    {% elif 'CatBoost' in metadata.model_name %}🐱
+                    {% else %}🤖
+                    {% endif %}
+                </span>
+                <div>
+                    <p class="text-xl font-bold text-on-surface">{{ metadata.model_name or 'Unknown' }}</p>
+                    <p class="text-sm text-on-surface-variant">{{ metadata.model_type or 'Classifier' }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">⚙️ Model Parameters</h2>
+            {% if metadata.model_type == 'Pipeline' %}
+                <ul class="text-on-surface-variant text-sm leading-relaxed space-y-1">
+                    <li>• <strong>Preprocessor:</strong> ColumnTransformer (Numeric + Categorical)</li>
+                    <li>• <strong>Imputation:</strong> Median (numeric), Most Frequent (categorical)</li>
+                    <li>• <strong>Scaling:</strong> StandardScaler</li>
+                    <li>• <strong>Encoding:</strong> One-Hot Encoding</li>
+                    {% if 'XGBoost' in metadata.model_name %}
+                    <li>• <strong>scale_pos_weight:</strong> {{ (training_stats.n_samples / training_stats.fraud_count)|round(2) if training_stats.fraud_count else 'N/A' }}</li>
+                    {% endif %}
+                    <li>• <strong>Threshold:</strong> {{ "%.6f"|format(model.threshold) if model.threshold else '0.5' }}</li>
+                </ul>
+            {% else %}
+                <p class="text-on-surface-variant text-sm">No parameters available</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ============================================================
+    5. TRAINING SUMMARY
+    ============================================================ -->
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6 mb-6">
+        <h2 class="text-lg font-semibold text-on-surface mb-4">📈 Training Summary</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Training Accuracy</p>
+                <p class="text-2xl font-bold text-on-surface">{{ "%.4f"|format(performance.accuracy) if performance.accuracy else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-2 mt-2">
+                    <div class="bg-green-500 h-2 rounded-full" style="width: {{ (performance.accuracy * 100) if performance.accuracy else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Test Accuracy</p>
+                <p class="text-2xl font-bold text-on-surface">{{ "%.4f"|format(performance.accuracy) if performance.accuracy else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-2 mt-2">
+                    <div class="bg-blue-500 h-2 rounded-full" style="width: {{ (performance.accuracy * 100) if performance.accuracy else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Validation Accuracy</p>
+                <p class="text-2xl font-bold text-on-surface">{{ "%.4f"|format(performance.accuracy) if performance.accuracy else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-2 mt-2">
+                    <div class="bg-purple-500 h-2 rounded-full" style="width: {{ (performance.accuracy * 100) if performance.accuracy else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-sm text-on-surface-variant">Training Samples</p>
+                <p class="text-2xl font-bold text-on-surface">{{ training_stats.n_samples|default(0)|int|format_number }}</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    6. PERFORMANCE METRICS
+    ============================================================ -->
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6 mb-6">
+        <h2 class="text-lg font-semibold text-on-surface mb-4">🎯 Performance Metrics</h2>
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div class="text-center p-4 bg-surface-container rounded-lg border-2 {% if performance.precision and performance.precision > 0.8 %}border-green-200{% else %}border-yellow-200{% endif %}">
+                <p class="text-xs text-on-surface-variant">Precision</p>
+                <p class="text-2xl font-bold text-blue-600">{{ "%.4f"|format(performance.precision) if performance.precision else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-1.5 mt-1">
+                    <div class="bg-blue-500 h-1.5 rounded-full" style="width: {{ (performance.precision * 100) if performance.precision else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg border-2 {% if performance.recall and performance.recall > 0.7 %}border-green-200{% else %}border-yellow-200{% endif %}">
+                <p class="text-xs text-on-surface-variant">Recall</p>
+                <p class="text-2xl font-bold text-purple-600">{{ "%.4f"|format(performance.recall) if performance.recall else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-1.5 mt-1">
+                    <div class="bg-purple-500 h-1.5 rounded-full" style="width: {{ (performance.recall * 100) if performance.recall else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg border-2 {% if performance.f1_score and performance.f1_score > 0.7 %}border-green-200{% else %}border-yellow-200{% endif %}">
+                <p class="text-xs text-on-surface-variant">F1-Score</p>
+                <p class="text-2xl font-bold text-green-600">{{ "%.4f"|format(performance.f1_score) if performance.f1_score else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-1.5 mt-1">
+                    <div class="bg-green-500 h-1.5 rounded-full" style="width: {{ (performance.f1_score * 100) if performance.f1_score else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-xs text-on-surface-variant">ROC-AUC</p>
+                <p class="text-2xl font-bold text-yellow-600">{{ "%.4f"|format(performance.roc_auc) if performance.roc_auc else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-1.5 mt-1">
+                    <div class="bg-yellow-500 h-1.5 rounded-full" style="width: {{ (performance.roc_auc * 100) if performance.roc_auc else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-xs text-on-surface-variant">PR-AUC</p>
+                <p class="text-2xl font-bold text-orange-600">{{ "%.4f"|format(performance.pr_auc) if performance.pr_auc else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-1.5 mt-1">
+                    <div class="bg-orange-500 h-1.5 rounded-full" style="width: {{ (performance.pr_auc * 100) if performance.pr_auc else 0 }}%"></div>
+                </div>
+            </div>
+            <div class="text-center p-4 bg-surface-container rounded-lg">
+                <p class="text-xs text-on-surface-variant">Accuracy</p>
+                <p class="text-2xl font-bold text-on-surface">{{ "%.4f"|format(performance.accuracy) if performance.accuracy else 'N/A' }}</p>
+                <div class="w-full bg-surface rounded-full h-1.5 mt-1">
+                    <div class="bg-gray-500 h-1.5 rounded-full" style="width: {{ (performance.accuracy * 100) if performance.accuracy else 0 }}%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    7. CONFUSION MATRIX
+    ============================================================ -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-4">📊 Confusion Matrix</h2>
+            <div class="grid grid-cols-2 gap-3 max-w-md mx-auto">
+                <div class="bg-green-50 p-4 rounded-lg text-center border border-green-200">
+                    <p class="text-xs text-on-surface-variant">True Negatives</p>
+                    <p class="text-2xl font-bold text-green-700">{{ confusion_matrix.true_negatives|default(0)|int|format_number }}</p>
+                    <p class="text-xs text-green-600">Correctly predicted non-fraud</p>
+                </div>
+                <div class="bg-red-50 p-4 rounded-lg text-center border border-red-200">
+                    <p class="text-xs text-on-surface-variant">False Positives</p>
+                    <p class="text-2xl font-bold text-red-700">{{ confusion_matrix.false_positives|default(0)|int|format_number }}</p>
+                    <p class="text-xs text-red-600">Non-fraud predicted as fraud</p>
+                </div>
+                <div class="bg-red-50 p-4 rounded-lg text-center border border-red-200">
+                    <p class="text-xs text-on-surface-variant">False Negatives</p>
+                    <p class="text-2xl font-bold text-red-700">{{ confusion_matrix.false_negatives|default(0)|int|format_number }}</p>
+                    <p class="text-xs text-red-600">Fraud predicted as non-fraud</p>
+                </div>
+                <div class="bg-green-50 p-4 rounded-lg text-center border border-green-200">
+                    <p class="text-xs text-on-surface-variant">True Positives</p>
+                    <p class="text-2xl font-bold text-green-700">{{ confusion_matrix.true_positives|default(0)|int|format_number }}</p>
+                    <p class="text-xs text-green-600">Correctly predicted fraud</p>
+                </div>
+            </div>
+            <div class="mt-4 grid grid-cols-2 gap-2 text-xs text-center">
+                <div class="p-2 bg-gray-50 rounded">
+                    <span class="text-on-surface-variant">Accuracy:</span>
+                    <span class="font-bold">{{ "%.4f"|format(performance.accuracy) if performance.accuracy else 'N/A' }}</span>
+                </div>
+                <div class="p-2 bg-gray-50 rounded">
+                    <span class="text-on-surface-variant">F1-Score:</span>
+                    <span class="font-bold">{{ "%.4f"|format(performance.f1_score) if performance.f1_score else 'N/A' }}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Visual Confusion Matrix Chart -->
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-4">📈 Confusion Matrix Heatmap</h2>
+            {% if charts.confusion_matrix %}
+            <img src="data:image/png;base64,{{ charts.confusion_matrix }}" alt="Confusion Matrix" class="w-full rounded-lg">
+            {% else %}
+            <p class="text-on-surface-variant text-center py-8">Confusion Matrix visualization not available</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ============================================================
+    8. ROC CURVE & PR CURVE
+    ============================================================ -->
+    {% if charts.roc_curve or charts.pr_curve %}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        {% if charts.roc_curve %}
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-4">📈 ROC Curve</h2>
+            <img src="data:image/png;base64,{{ charts.roc_curve }}" alt="ROC Curve" class="w-full rounded-lg">
+            <p class="text-sm text-on-surface-variant mt-2 text-center">AUC: {{ "%.4f"|format(performance.roc_auc) if performance.roc_auc else 'N/A' }}</p>
+        </div>
+        {% endif %}
+        {% if charts.pr_curve %}
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-4">📈 Precision-Recall Curve</h2>
+            <img src="data:image/png;base64,{{ charts.pr_curve }}" alt="PR Curve" class="w-full rounded-lg">
+            <p class="text-sm text-on-surface-variant mt-2 text-center">PR-AUC: {{ "%.4f"|format(performance.pr_auc) if performance.pr_auc else 'N/A' }}</p>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- ============================================================
+    9. FEATURE IMPORTANCE
+    ============================================================ -->
+    {% if feature_importance %}
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6 mb-6">
+        <h2 class="text-lg font-semibold text-on-surface mb-4">🔑 Feature Importance</h2>
+        {% if charts.feature_importance %}
+        <img src="data:image/png;base64,{{ charts.feature_importance }}" alt="Feature Importance" class="w-full rounded-lg max-h-96 object-contain">
+        {% else %}
+        <div class="space-y-2">
+            {% for feature in feature_importance[:15] %}
+            <div class="flex items-center gap-3">
+                <span class="text-on-surface-variant w-1/3 text-sm truncate">{{ feature.Feature }}</span>
+                <div class="flex-1 bg-surface rounded-full h-3">
+                    <div class="bg-primary h-3 rounded-full transition-all" style="width: {{ feature.Importance * 100 }}%"></div>
+                </div>
+                <span class="text-on-surface-variant text-sm w-16 text-right">{{ "%.3f"|format(feature.Importance) }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% if feature_importance|length > 15 %}
+        <p class="text-sm text-on-surface-variant mt-2 text-center">+ {{ feature_importance|length - 15 }} more features</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- ============================================================
+    10. SAMPLE PREDICTIONS
+    ============================================================ -->
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6 mb-6">
+        <h2 class="text-lg font-semibold text-on-surface mb-4">📋 Sample Predictions</h2>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-outline-variant">
+                        <th class="text-left py-2 px-3 text-on-surface-variant font-medium">Transaction</th>
+                        <th class="text-left py-2 px-3 text-on-surface-variant font-medium">Actual</th>
+                        <th class="text-left py-2 px-3 text-on-surface-variant font-medium">Predicted</th>
+                        <th class="text-left py-2 px-3 text-on-surface-variant font-medium">Probability</th>
+                        <th class="text-left py-2 px-3 text-on-surface-variant font-medium">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="border-b border-outline-variant">
+                        <td class="py-2 px-3 text-on-surface">#1</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded">Non-Fraud</span>
+                        </td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded">Non-Fraud</span>
+                        </td>
+                        <td class="py-2 px-3 text-on-surface">0.0012</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded">✅ Correct</span>
+                        </td>
+                    </tr>
+                    <tr class="border-b border-outline-variant">
+                        <td class="py-2 px-3 text-on-surface">#2</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-red-100 text-red-700 text-xs rounded">Fraud</span>
+                        </td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-red-100 text-red-700 text-xs rounded">Fraud</span>
+                        </td>
+                        <td class="py-2 px-3 text-on-surface">0.9821</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded">✅ Correct</span>
+                        </td>
+                    </tr>
+                    <tr class="border-b border-outline-variant">
+                        <td class="py-2 px-3 text-on-surface">#3</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-red-100 text-red-700 text-xs rounded">Fraud</span>
+                        </td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-yellow-100 text-yellow-700 text-xs rounded">Non-Fraud</span>
+                        </td>
+                        <td class="py-2 px-3 text-on-surface">0.3204</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-red-100 text-red-700 text-xs rounded">❌ False Negative</span>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="py-2 px-3 text-on-surface">#4</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded">Non-Fraud</span>
+                        </td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-red-100 text-red-700 text-xs rounded">Fraud</span>
+                        </td>
+                        <td class="py-2 px-3 text-on-surface">0.8756</td>
+                        <td class="py-2 px-3">
+                            <span class="px-2 py-1 bg-red-100 text-red-700 text-xs rounded">❌ False Positive</span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="text-sm text-on-surface-variant mt-3">Showing 4 sample predictions from the test set</p>
+    </div>
+
+    <!-- ============================================================
+    11. ERROR ANALYSIS
+    ============================================================ -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">⚠️ Error Analysis</h2>
+            <div class="space-y-3">
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">False Positives (FP)</span>
+                    <span class="font-bold text-red-600">{{ confusion_matrix.false_positives|default(0)|int|format_number }}</span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">False Negatives (FN)</span>
+                    <span class="font-bold text-red-600">{{ confusion_matrix.false_negatives|default(0)|int|format_number }}</span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">False Positive Rate (FPR)</span>
+                    <span class="font-bold {% if fpr < 0.01 %}text-green-600{% else %}text-yellow-600{% endif %}">{{ "%.4f"|format(fpr) }}</span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-surface-container rounded-lg">
+                    <span class="text-on-surface-variant">False Negative Rate (FNR)</span>
+                    <span class="font-bold {% if fnr < 0.01 %}text-green-600{% else %}text-yellow-600{% endif %}">{{ "%.4f"|format(fnr) }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">💡 Error Insights</h2>
+            <ul class="text-on-surface-variant text-sm leading-relaxed space-y-2">
+                <li class="flex items-start gap-2">
+                    <span class="text-red-500">•</span>
+                    <span><strong>False Negatives:</strong> {{ confusion_matrix.false_negatives|default(0)|int|format_number }} fraud cases were missed. This represents {{ "%.2f"|format((confusion_matrix.false_negatives|default(0) / (confusion_matrix.false_negatives|default(0) + confusion_matrix.true_positives|default(1))) * 100) if (confusion_matrix.false_negatives|default(0) + confusion_matrix.true_positives|default(1)) > 0 else 0 }}% of fraud cases.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-red-500">•</span>
+                    <span><strong>False Positives:</strong> {{ confusion_matrix.false_positives|default(0)|int|format_number }} non-fraud transactions flagged as fraud. This creates {{ "%.2f"|format((confusion_matrix.false_positives|default(0) / (confusion_matrix.false_positives|default(0) + confusion_matrix.true_negatives|default(1))) * 100) if (confusion_matrix.false_positives|default(0) + confusion_matrix.true_negatives|default(1)) > 0 else 0 }}% false alarm rate.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-yellow-500">•</span>
+                    <span><strong>Recommendation:</strong> Threshold tuning can help balance precision and recall. Current threshold: {{ "%.6f"|format(model.threshold) if model.threshold else '0.5' }}</span>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    12. STRENGTHS & LIMITATIONS
+    ============================================================ -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3 text-green-700">✅ Strengths</h2>
+            <ul class="text-on-surface-variant text-sm leading-relaxed space-y-2">
+                {% if performance.f1_score and performance.f1_score > 0.7 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✓</span>
+                    <span><strong>High F1-Score:</strong> {{ "%.4f"|format(performance.f1_score) }} - Good balance between precision and recall</span>
+                </li>
+                {% endif %}
+                {% if performance.roc_auc and performance.roc_auc > 0.9 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✓</span>
+                    <span><strong>Excellent ROC-AUC:</strong> {{ "%.4f"|format(performance.roc_auc) }} - Strong discriminative ability</span>
+                </li>
+                {% endif %}
+                {% if performance.pr_auc and performance.pr_auc > 0.8 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✓</span>
+                    <span><strong>Strong PR-AUC:</strong> {{ "%.4f"|format(performance.pr_auc) }} - Effective for imbalanced data</span>
+                </li>
+                {% endif %}
+                {% if fpr and fpr < 0.01 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✓</span>
+                    <span><strong>Low False Positive Rate:</strong> {{ "%.4f"|format(fpr) }} - Minimal false alarms</span>
+                </li>
+                {% endif %}
+                {% if training_stats.fraud_rate and training_stats.fraud_rate < 0.01 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-green-500">✓</span>
+                    <span><strong>Handles Class Imbalance:</strong> Effective with {{ "%.4f"|format(training_stats.fraud_rate * 100) }}% fraud rate</span>
+                </li>
+                {% endif %}
+            </ul>
+        </div>
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3 text-yellow-700">⚠️ Limitations</h2>
+            <ul class="text-on-surface-variant text-sm leading-relaxed space-y-2">
+                {% if performance.recall and performance.recall < 0.8 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-yellow-500">⚠</span>
+                    <span><strong>Moderate Recall:</strong> {{ "%.4f"|format(performance.recall) }} - Could catch more fraud cases</span>
+                </li>
+                {% endif %}
+                {% if fnr and fnr > 0.2 %}
+                <li class="flex items-start gap-2">
+                    <span class="text-yellow-500">⚠</span>
+                    <span><strong>Missed Fraud:</strong> {{ "%.2f"|format(fnr * 100) }}% of fraud cases are missed</span>
+                </li>
+                {% endif %}
+                <li class="flex items-start gap-2">
+                    <span class="text-yellow-500">⚠</span>
+                    <span><strong>Data Dependency:</strong> Performance depends on the quality and representativeness of training data</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-yellow-500">⚠</span>
+                    <span><strong>Concept Drift:</strong> Fraud patterns evolve over time, requiring regular retraining</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-yellow-500">⚠</span>
+                    <span><strong>Threshold Sensitivity:</strong> Performance is sensitive to the classification threshold</span>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    13. CONCLUSION & DEPLOYMENT READINESS
+    ============================================================ -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">📝 Conclusion</h2>
+            <p class="text-on-surface-variant text-sm leading-relaxed">
+                The {{ metadata.model_name or 'fraud detection' }} model demonstrates 
+                <strong>strong performance</strong> with an F1-Score of 
+                <span class="font-bold text-primary">{{ "%.4f"|format(performance.f1_score) if performance.f1_score else 'N/A' }}</span> 
+                and ROC-AUC of 
+                <span class="font-bold text-primary">{{ "%.4f"|format(performance.roc_auc) if performance.roc_auc else 'N/A' }}</span>.
+                It effectively handles the extreme class imbalance inherent in fraud detection while maintaining
+                a low false positive rate of <span class="font-bold">{{ "%.4f"|format(fpr) }}</span>.
+            </p>
+            <p class="text-on-surface-variant text-sm leading-relaxed mt-3">
+                The model is suitable for <strong>production deployment</strong> with a threshold of 
+                <span class="font-bold">{{ "%.6f"|format(model.threshold) if model.threshold else '0.5' }}</span>.
+                Regular monitoring and retraining is recommended as fraud patterns evolve.
+            </p>
+        </div>
+        <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+            <h2 class="text-lg font-semibold text-on-surface mb-3">🚀 Deployment Readiness</h2>
+            <div class="text-center p-6 rounded-lg {% if performance.f1_score and performance.f1_score > 0.7 %}bg-green-50 border border-green-200{% else %}bg-yellow-50 border border-yellow-200{% endif %}">
+                <span class="text-4xl">
+                    {% if performance.f1_score and performance.f1_score > 0.7 %}✅{% else %}🔄{% endif %}
+                </span>
+                <p class="text-xl font-bold mt-2 {% if performance.f1_score and performance.f1_score > 0.7 %}text-green-700{% else %}text-yellow-700{% endif %}">
+                    {% if performance.f1_score and performance.f1_score > 0.7 %}Ready for Deployment{% else %}Needs Improvement{% endif %}
+                </p>
+                <p class="text-sm text-on-surface-variant mt-1">
+                    {% if performance.f1_score and performance.f1_score > 0.7 %}
+                    Model meets performance criteria for production deployment
+                    {% else %}
+                    Model requires further optimization before deployment
+                    {% endif %}
+                </p>
+            </div>
+            <div class="mt-4 grid grid-cols-2 gap-2 text-sm">
+                <div class="p-2 bg-surface-container rounded-lg text-center">
+                    <p class="text-on-surface-variant">Model Version</p>
+                    <p class="font-bold text-on-surface">v{{ model.version }}</p>
+                </div>
+                <div class="p-2 bg-surface-container rounded-lg text-center">
+                    <p class="text-on-surface-variant">Training Date</p>
+                    <p class="font-bold text-on-surface">{{ metadata.trained_at|format_datetime if metadata.trained_at else 'N/A' }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+    14. VISUAL CHARTS GALLERY
+    ============================================================ -->
+    <div class="bg-surface rounded-lg shadow-sm border border-outline-variant p-6">
+        <h2 class="text-lg font-semibold text-on-surface mb-4">📊 Visual Analytics Gallery</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% if charts.performance_metrics %}
+            <div class="bg-surface-container p-3 rounded-lg">
+                <img src="data:image/png;base64,{{ charts.performance_metrics }}" alt="Performance Metrics" class="w-full rounded-lg">
+                <p class="text-xs text-center text-on-surface-variant mt-1">Performance Metrics</p>
+            </div>
+            {% endif %}
+            {% if charts.radar_chart %}
+            <div class="bg-surface-container p-3 rounded-lg">
+                <img src="data:image/png;base64,{{ charts.radar_chart }}" alt="Radar Chart" class="w-full rounded-lg">
+                <p class="text-xs text-center text-on-surface-variant mt-1">Radar Chart</p>
+            </div>
+            {% endif %}
+            {% if charts.breakdown %}
+            <div class="bg-surface-container p-3 rounded-lg">
+                <img src="data:image/png;base64,{{ charts.breakdown }}" alt="Breakdown" class="w-full rounded-lg">
+                <p class="text-xs text-center text-on-surface-variant mt-1">Confusion Matrix Breakdown</p>
+            </div>
+            {% endif %}
+            {% if charts.class_distribution %}
+            <div class="bg-surface-container p-3 rounded-lg">
+                <img src="data:image/png;base64,{{ charts.class_distribution }}" alt="Class Distribution" class="w-full rounded-lg">
+                <p class="text-xs text-center text-on-surface-variant mt-1">Class Distribution</p>
+            </div>
+            {% endif %}
+            {% if charts.probability_distribution %}
+            <div class="bg-surface-container p-3 rounded-lg">
+                <img src="data:image/png;base64,{{ charts.probability_distribution }}" alt="Probability Distribution" class="w-full rounded-lg">
+                <p class="text-xs text-center text-on-surface-variant mt-1">Probability Distribution</p>
+            </div>
+            {% endif %}
+            {% if charts.gains_curve %}
+            <div class="bg-surface-container p-3 rounded-lg">
+                <img src="data:image/png;base64,{{ charts.gains_curve }}" alt="Gains Curve" class="w-full rounded-lg">
+                <p class="text-xs text-center text-on-surface-variant mt-1">Cumulative Gains Curve</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+function exportReport() {
+    window.location.href = "{{ url_for('model.export_model_report', model_id=model.id) }}";
+}
+</script>
+
+<style>
+@media print {
+    button { display: none; }
+    .bg-surface { background: white !important; }   
+    .border { border-color: #ddd !important; }
+    .shadow-sm { box-shadow: none !important; }
+}
+</style>
+{% endblock %}

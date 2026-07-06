@@ -1,0 +1,87 @@
+<!-- Side Navigation Bar -->
+<aside class="flex flex-col h-screen fixed left-0 top-0 pt-16 z-40 bg-surface-container-low dark:bg-surface-container-highest border-r border-outline-variant w-64">
+    <div class="p-6 border-b border-outline-variant">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-primary-container rounded flex items-center justify-center text-on-primary-container">
+                <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">
+                    {% if role == 'admin' %}admin_panel_settings{% else %}shield_person{% endif %}
+                </span>
+            </div>
+            <div>
+                <p class="font-label-md text-label-md text-primary font-bold">{{ user_name }}</p>
+                <p class="text-[10px] text-on-surface-variant uppercase tracking-wider">
+                    {{ role|title }}
+                </p>
+            </div>
+        </div>
+    </div>
+    
+    <nav class="flex-1 px-4 py-6 space-y-2 overflow-y-auto">
+        <!-- Dashboard - Always visible -->
+        <a class="flex items-center gap-3 px-4 py-3 {% if active_page == 'dashboard' %}bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary font-semibold border-r-4 border-primary rounded-r-sm{% else %}text-on-surface-variant hover:bg-surface-variant rounded-lg{% endif %} transition-all group" 
+           href="{{ url_for('main.dashboard') }}">
+            <span class="material-symbols-outlined">dashboard</span>
+            <span class="font-label-md text-label-md">Dashboard</span>
+        </a>
+        
+        <!-- Fraud Reports - Both Roles -->
+        <a class="flex items-center gap-3 px-4 py-3 {% if active_page == 'fraud_reports' %}bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary font-semibold border-r-4 border-primary rounded-r-sm{% else %}text-on-surface-variant hover:bg-surface-variant rounded-lg{% endif %} transition-all group" 
+           href="{{ url_for('main.fraud_reports') }}">
+            <span class="material-symbols-outlined">analytics</span>
+            <span class="font-label-md text-label-md">Fraud Reports</span>
+        </a>
+        
+        <!-- Available Models - Both Roles -->
+        <a class="flex items-center gap-3 px-4 py-3 {% if active_page == 'available_models' %}bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary font-semibold border-r-4 border-primary rounded-r-sm{% else %}text-on-surface-variant hover:bg-surface-variant rounded-lg{% endif %} transition-all group" 
+        href="{{ url_for('model.available_models_page') }}">
+            <span class="material-symbols-outlined">list_alt</span>
+            <span class="font-label-md text-label-md">Available Models</span>
+        </a>
+        
+        <!-- Model Training - Admin Only -->
+        {% if role == 'admin' %}
+        <a class="flex items-center gap-3 px-4 py-3 {% if active_page == 'model_training' %}bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary font-semibold border-r-4 border-primary rounded-r-sm{% else %}text-on-surface-variant hover:bg-surface-variant rounded-lg{% endif %} transition-all group" 
+           href="{{ url_for('model.training') }}">
+            <span class="material-symbols-outlined">model_training</span>
+            <span class="font-label-md text-label-md">Model Training</span>
+        </a>
+
+        <!-- Training Data - Admin Only -->
+        <a class="flex items-center gap-3 px-4 py-3 {% if active_page == 'training_data' %}bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary font-semibold border-r-4 border-primary rounded-r-sm{% else %}text-on-surface-variant hover:bg-surface-variant rounded-lg{% endif %} transition-all group" 
+        href="{{ url_for('model.training_data') }}">
+            <span class="material-symbols-outlined">database</span>
+            <span class="font-label-md text-label-md">Training Data</span>
+        </a>
+        {% endif %}
+        
+        <!-- User Management - Admin Only -->
+        {% if role == 'admin' %}
+        <a class="flex items-center gap-3 px-4 py-3 {% if active_page == 'user_management' %}bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary font-semibold border-r-4 border-primary rounded-r-sm{% else %}text-on-surface-variant hover:bg-surface-variant rounded-lg{% endif %} transition-all group" 
+           href="{{ url_for('admin.user_management') }}">
+            <span class="material-symbols-outlined">group</span>
+            <span class="font-label-md text-label-md">User Management</span>
+        </a>
+        {% endif %}
+            
+    </nav>
+    
+    <div class="p-4 border-t border-outline-variant">
+        <button class="w-full bg-primary text-on-primary font-label-md text-label-md py-3 rounded-lg hover:bg-secondary-container hover:text-on-secondary-container transition-colors flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-[18px]">publish</span>
+            Export Report
+        </button>
+    </div>
+    
+    <div class="px-4 py-6 border-t border-outline-variant space-y-1">
+        <a class="flex items-center gap-3 px-4 py-2 text-on-surface-variant hover:bg-surface-variant transition-all rounded-lg" 
+           href="{{ url_for('main.settings') }}">
+            <span class="material-symbols-outlined">settings</span>
+            <span class="font-label-md text-label-md">Settings</span>
+        </a>
+        <a class="flex items-center gap-3 px-4 py-2 text-on-surface-variant hover:bg-surface-variant transition-all rounded-lg" 
+           href="{{ url_for('auth.logout') }}">
+            <span class="material-symbols-outlined">logout</span>
+            <span class="font-label-md text-label-md">Logout</span>
+        </a>
+    </div>
+</aside>

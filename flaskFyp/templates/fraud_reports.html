@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block title %}Fraud Reports{% endblock %}
+{% block page_title %}Fraud Reports{% endblock %}
+
+{% block content %}
+<div class="bg-surface-container-lowest border border-outline-variant p-8 rounded-xl shadow-sm">
+    <div class="flex justify-between items-center mb-6">
+        <div>
+            <h2 class="font-headline-lg text-headline-lg text-primary">Fraud Detection Reports</h2>
+            <p class="text-on-surface-variant text-sm mt-1">Browse all prediction datasets and their results</p>
+        </div>
+        
+        <!-- Summary Stats -->
+        <div class="flex gap-4 text-sm">
+            <div class="bg-surface-container-high px-4 py-2 rounded-lg">
+                <span class="text-on-surface-variant">Datasets:</span>
+                <span class="font-bold text-primary">{{ datasets|length }}</span>
+            </div>
+            <div class="bg-error-container px-4 py-2 rounded-lg">
+                <span class="text-error">Total Fraud:</span>
+                <span class="font-bold text-error">{{ datasets|sum(attribute='fraud_count') }}</span>
+            </div>
+            <div class="bg-success-container px-4 py-2 rounded-lg">
+                <span class="text-success">Total Transactions:</span>
+                <span class="font-bold text-success">{{ datasets|sum(attribute='total_transactions') }}</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Filters (Admin only) -->
+    {% if is_admin %}
+    <div class="mb-4 flex flex-wrap gap-3">
+        <select id="userFilter" class="border rounded px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none">
+            <option value="all">All Users</option>
+            {% for user in users %}
+            <option value="{{ user.id }}">{{ user.username }}</option>
+            {% endfor %}
+        </select>
+        <button onclick="applyFilters()" class="bg-primary text-on-primary px-4 py-2 rounded text-sm hover:bg-primary/90 transition">
+            Apply Filter
+        </button>
+        <button onclick="resetFilters()" class="border border-outline-variant px-4 py-2 rounded text-sm hover:bg-surface-container-high transition">
+            Reset
+        </button>
+    </div>
+    {% endif %}
+    
+    <!-- Datasets Grid -->
+    {% if datasets %}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {% for dataset in datasets %}
+        <div class="border border-outline-variant rounded-lg p-6 hover:shadow-lg transition hover:border-primary/30">
+            <div class="flex justify-between items-start">
+                <div class="flex-1">
+                    <h3 class="font-semibold text-lg">
+                        <a href="{{ url_for('main.fraud_report_detail', dataset_id=dataset.id) }}" class="hover:text-primary transition">
+                            {{ dataset.file_name }}
+                        </a>
+                    </h3>
+                    <div class="text-sm text-on-surface-variant mt-1">
+                        <span>Uploaded: {{ dataset.uploaded_at[:10] if dataset.uploaded_at else 'N/A' }}</span>
+                        {% if dataset.processed_at %}
+                        <span class="ml-3">Processed: {{ dataset.processed_at[:10] if dataset.processed_at else 'N/A' }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% if is_admin %}
+                <span class="text-xs bg-surface-container-high px-2 py-1 rounded-full">
+                    {{ dataset.user_name or 'Unknown' }}
+                </span>
+                {% endif %}
+            </div>
+            
+            <!-- Stats -->
+            <div class="grid grid-cols-4 gap-2 mt-4">
+                <div class="bg-surface-container-high rounded-lg p-3 text-center">
+                    <div class="text-2xl font-bold text-primary">{{ dataset.total_transactions }}</div>
+                    <div class="text-xs text-on-surface-variant">Total</div>
+                </div>
+                <div class="bg-error-container rounded-lg p-3 text-center">
+                    <div class="text-2xl font-bold text-error">{{ dataset.fraud_count }}</div>
+                    <div class="text-xs text-on-surface-variant">Fraud</div>
+                </div>
+                <div class="bg-success-container rounded-lg p-3 text-center">
+                    <div class="text-2xl font-bold text-success">{{ dataset.total_transactions - dataset.fraud_count }}</div>
+                    <div class="text-xs text-on-surface-variant">Clean</div>
+                </div>
+                <div class="bg-surface-container-high rounded-lg p-3 text-center">
+                    <div class="text-2xl font-bold {% if dataset.fraud_rate > 5 %}text-error{% elif dataset.fraud_rate > 1 %}text-warning{% else %}text-success{% endif %}">
+                        {{ "%.2f"|format(dataset.fraud_rate) }}%
+                    </div>
+                    <div class="text-xs text-on-surface-variant">Fraud Rate</div>
+                </div>
+            </div>
+            
+            <!-- Model Info & Actions -->
+            <div class="flex justify-between items-center mt-4 pt-4 border-t border-outline-variant/50">
+                <div class="text-sm text-on-surface-variant">
+                    <span class="font-medium">Model:</span> {{ dataset.model_name or 'Unknown' }}
+                </div>
+                <a href="{{ url_for('main.fraud_report_detail', dataset_id=dataset.id) }}" 
+                   class="bg-primary text-on-primary px-4 py-2 rounded text-sm hover:bg-primary/90 transition">
+                    View Details →
+                </a>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    
+    <!-- Pagination -->
+    {% if total_pages > 1 %}
+    <div class="mt-6 flex flex-wrap justify-between items-center gap-4">
+        <div class="text-sm text-on-surface-variant">
+            Showing <span id="startCount">{{ ((current_page - 1) * per_page) + 1 if datasets else 0 }}</span> - 
+            <span id="endCount">{{ ((current_page - 1) * per_page) + datasets|length }}</span> 
+            of <span id="totalCountDisplay">{{ total_count }}</span> datasets
+        </div>
+        
+        <div class="flex flex-wrap items-center gap-2">
+            {% if has_prev %}
+                <a href="{{ url_for('main.fraud_reports', page=current_page - 1) }}" 
+                   class="px-3 py-1 border rounded-lg hover:bg-surface-container-high transition">
+                    ◀ Previous
+                </a>
+            {% else %}
+                <span class="px-3 py-1 border rounded-lg text-on-surface-variant/40 cursor-not-allowed">◀ Previous</span>
+            {% endif %}
+            
+            <div class="flex items-center gap-1">
+                <span class="text-sm text-on-surface-variant">Page</span>
+                <input type="number" id="pageInput" 
+                       min="1" max="{{ total_pages }}" 
+                       value="{{ current_page }}"
+                       class="w-14 border rounded px-2 py-1 text-center focus:ring-2 focus:ring-primary focus:outline-none">
+                <span class="text-sm text-on-surface-variant">of {{ total_pages }}</span>
+                <button onclick="goToPage()" 
+                        class="px-3 py-1 bg-primary text-on-primary rounded-lg hover:bg-primary/90 transition text-sm">
+                    Go
+                </button>
+            </div>
+            
+            {% if has_next %}
+                <a href="{{ url_for('main.fraud_reports', page=current_page + 1) }}" 
+                   class="px-3 py-1 border rounded-lg hover:bg-surface-container-high transition">
+                    Next ▶
+                </a>
+            {% else %}
+                <span class="px-3 py-1 border rounded-lg text-on-surface-variant/40 cursor-not-allowed">Next ▶</span>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    
+    {% else %}
+    <div class="text-center py-12">
+        <div class="text-6xl mb-4">📊</div>
+        <h3 class="text-xl font-semibold text-on-surface">No Fraud Reports Found</h3>
+        <p class="text-on-surface-variant mt-2">
+            {% if is_admin %}
+                No prediction datasets have been processed yet.
+            {% else %}
+                You haven't uploaded any prediction datasets yet.
+            {% endif %}
+        </p>
+        <a href="{{ url_for('model.training') }}" class="inline-block mt-4 bg-primary text-on-primary px-6 py-2 rounded hover:bg-primary/90 transition">
+            Go to Predictions
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+// ============================================================
+// 1. FILTER FUNCTIONS (Admin)
+// ============================================================
+
+function applyFilters() {
+    const userFilter = document.getElementById('userFilter');
+    if (userFilter) {
+        const userId = userFilter.value;
+        let url = `/fraud-reports?page=1`;
+        if (userId !== 'all') {
+            url += `&user_id=${userId}`;
+        }
+        window.location.href = url;
+    }
+}
+
+function resetFilters() {
+    window.location.href = `/fraud-reports?page=1`;
+}
+
+// ============================================================
+// 2. GO TO SPECIFIC PAGE
+// ============================================================
+
+function goToPage() {
+    const input = document.getElementById('pageInput');
+    let page = parseInt(input.value);
+    const totalPages = {{ total_pages }};
+    
+    if (isNaN(page) || page < 1) {
+        page = 1;
+    } else if (page > totalPages) {
+        page = totalPages;
+    }
+    
+    input.value = page;
+    window.location.href = `/fraud-reports?page=${page}`;
+}
+
+// ============================================================
+// 3. ENTER KEY ON PAGE INPUT
+// ============================================================
+
+document.getElementById('pageInput')?.addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        goToPage();
+    }
+});
+</script>
+{% endblock %}

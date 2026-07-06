@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+
+{% block title %}Fraud Report Details{% endblock %}
+{% block page_title %}Fraud Report Details{% endblock %}
+
+{% block content %}
+<div class="bg-surface-container-lowest border border-outline-variant p-8 rounded-xl shadow-sm">
+    
+    <!-- Back Button & Header -->
+    <div class="flex justify-between items-center mb-6">
+        <div>
+            <a href="{{ url_for('main.fraud_reports') }}" class="text-primary hover:underline text-sm">
+                ← Back to Reports
+            </a>
+            <h2 class="font-headline-lg text-headline-lg text-primary mt-2">{{ dataset.file_name }}</h2>
+            <p class="text-on-surface-variant text-sm">
+                Uploaded: {{ dataset.uploaded_at[:10] if dataset.uploaded_at else 'N/A' }}
+                {% if dataset.processed_at %}
+                • Processed: {{ dataset.processed_at[:10] if dataset.processed_at else 'N/A' }}
+                {% endif %}
+                • Model: {{ model_name }}
+            </p>
+        </div>
+        
+        <!-- Summary Stats -->
+        <div class="flex gap-3 text-sm">
+            <div class="bg-surface-container-high px-3 py-2 rounded-lg text-center">
+                <div class="text-xs text-on-surface-variant">Total</div>
+                <div class="font-bold text-primary">{{ total_transactions }}</div>
+            </div>
+            <div class="bg-error-container px-3 py-2 rounded-lg text-center">
+                <div class="text-xs text-on-surface-variant">Fraud</div>
+                <div class="font-bold text-error">{{ fraud_count }}</div>
+            </div>
+            <div class="bg-success-container px-3 py-2 rounded-lg text-center">
+                <div class="text-xs text-on-surface-variant">Clean</div>
+                <div class="font-bold text-success">{{ total_transactions - fraud_count }}</div>
+            </div>
+            <div class="bg-surface-container-high px-3 py-2 rounded-lg text-center">
+                <div class="text-xs text-on-surface-variant">Fraud Rate</div>
+                <div class="font-bold {% if fraud_rate > 5 %}text-error{% elif fraud_rate > 1 %}text-warning{% else %}text-success{% endif %}">
+                    {{ "%.2f"|format(fraud_rate) }}%
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Filters -->
+    <div class="mb-4 flex flex-wrap gap-3 items-center">
+        <select id="fraudFilter" class="border rounded px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none">
+            <option value="all" {% if fraud_filter == 'all' %}selected{% endif %}>All Transactions</option>
+            <option value="fraud_only" {% if fraud_filter == 'fraud_only' %}selected{% endif %}>Fraud Only</option>
+            <option value="clean_only" {% if fraud_filter == 'clean_only' %}selected{% endif %}>Clean Only</option>
+        </select>
+        
+        <select id="sortBy" class="border rounded px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none">
+            <option value="probability" {% if sort_by == 'probability' %}selected{% endif %}>Sort by Risk (Highest)</option>
+            <option value="date" {% if sort_by == 'date' %}selected{% endif %}>Sort by Date (Newest)</option>
+        </select>
+        
+        <div class="flex items-center gap-2">
+            <label class="text-sm text-on-surface-variant">Min Risk:</label>
+            <input type="number" id="minProbability" value="{{ min_probability }}" 
+                   step="0.1" min="0" max="1"
+                   class="w-20 border rounded px-2 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none">
+        </div>
+        
+        <button onclick="applyFilters()" class="bg-primary text-on-primary px-4 py-2 rounded text-sm hover:bg-primary/90 transition">
+            Apply Filters
+        </button>
+        <button onclick="resetFilters()" class="border border-outline-variant px-4 py-2 rounded text-sm hover:bg-surface-container-high transition">
+            Reset
+        </button>
+        
+        <!-- Export Button -->
+        <button onclick="exportCSV()" class="bg-success-container text-success px-4 py-2 rounded text-sm hover:bg-success-container/80 transition ml-auto">
+            📥 Export CSV
+        </button>
+    </div>
+    
+    <!-- Transactions Table -->
+    {% if reports %}
+    <div class="overflow-x-auto">
+        <table class="w-full zebra-table">
+            <thead class="bg-surface-container-high text-on-surface-variant">
+                <tr>
+                    <th class="text-left p-3 font-label-md text-label-md">#</th>
+                    <th class="text-left p-3 font-label-md text-label-md">Transaction ID</th>
+                    <th class="text-left p-3 font-label-md text-label-md">Merchant</th>
+                    <th class="text-left p-3 font-label-md text-label-md">Category</th>
+                    <th class="text-right p-3 font-label-md text-label-md">Amount</th>
+                    <th class="text-left p-3 font-label-md text-label-md">Risk Score</th>
+                    <th class="text-left p-3 font-label-md text-label-md">Prediction</th>
+                    <th class="text-left p-3 font-label-md text-label-md">Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for report in reports %}
+                <tr class="hover:bg-surface-container-high transition">
+                    <td class="p-3">{{ ((current_page - 1) * per_page) + loop.index }}</td>
+                    <td class="p-3 font-mono text-xs">{{ report.trans_num[:16] if report.trans_num else 'N/A' }}</td>
+                    <td class="p-3">{{ report.merchant[:30] if report.merchant else 'N/A' }}</td>
+                    <td class="p-3">
+                        <span class="px-2 py-1 bg-surface-container-high rounded-full text-xs">{{ report.category or 'N/A' }}</span>
+                    </td>
+                    <td class="p-3 text-right font-medium">${{ "%.2f"|format(report.amt) if report.amt else '0.00' }}</td>
+                    <td class="p-3">
+                        {% if report.fraud_probability %}
+                            <div class="flex items-center gap-2">
+                                <div class="w-20 bg-surface-container-high rounded-full h-2">
+                                    <div class="h-2 rounded-full 
+                                        {% if report.fraud_probability > 0.7 %}bg-error
+                                        {% elif report.fraud_probability > 0.3 %}bg-warning
+                                        {% else %}bg-success{% endif %}" 
+                                         style="width: {{ (report.fraud_probability * 100)|int }}%"></div>
+                                </div>
+                                <span class="text-xs font-medium min-w-[40px]">
+                                    {{ "%.1f"|format(report.fraud_probability * 100) }}%
+                                </span>
+                            </div>
+                        {% else %}
+                            <span class="text-xs text-on-surface-variant">N/A</span>
+                        {% endif %}
+                    </td>
+                    <td class="p-3">
+                        {% if report.is_fraud_predicted == 1 %}
+                            <span class="bg-error-container text-error px-2 py-1 rounded-full text-xs font-bold">🚨 FRAUD</span>
+                        {% elif report.is_fraud_predicted == 0 %}
+                            <span class="bg-success-container text-success px-2 py-1 rounded-full text-xs font-bold">✅ CLEAN</span>
+                        {% else %}
+                            <span class="bg-surface-container-high text-on-surface-variant px-2 py-1 rounded-full text-xs">Unknown</span>
+                        {% endif %}
+                    </td>
+                    <td class="p-3 text-sm">
+                        {% if report.trans_date_trans_time %}
+                            {{ report.trans_date_trans_time[:10] if report.trans_date_trans_time is string else report.trans_date_trans_time.strftime('%Y-%m-%d %H:%M') }}
+                        {% else %}
+                            N/A
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination -->
+    {% if total_pages > 1 %}
+    <div class="mt-4 flex flex-wrap justify-between items-center gap-4">
+        <div class="text-sm text-on-surface-variant">
+            Showing <span id="startCount">{{ ((current_page - 1) * per_page) + 1 if reports else 0 }}</span> - 
+            <span id="endCount">{{ ((current_page - 1) * per_page) + reports|length }}</span> 
+            of <span id="totalCountDisplay">{{ total_count }}</span> transactions
+        </div>
+        
+        <div class="flex flex-wrap items-center gap-2">
+            {% if has_prev %}
+                <a href="{{ url_for('main.fraud_report_detail', dataset_id=dataset_id, page=current_page - 1, fraud_filter=fraud_filter, min_probability=min_probability, sort_by=sort_by) }}" 
+                   class="px-3 py-1 border rounded-lg hover:bg-surface-container-high transition">
+                    ◀ Previous
+                </a>
+            {% else %}
+                <span class="px-3 py-1 border rounded-lg text-on-surface-variant/40 cursor-not-allowed">◀ Previous</span>
+            {% endif %}
+            
+            <div class="flex items-center gap-1">
+                <span class="text-sm text-on-surface-variant">Page</span>
+                <input type="number" id="pageInput" 
+                       min="1" max="{{ total_pages }}" 
+                       value="{{ current_page }}"
+                       class="w-14 border rounded px-2 py-1 text-center focus:ring-2 focus:ring-primary focus:outline-none">
+                <span class="text-sm text-on-surface-variant">of {{ total_pages }}</span>
+                <button onclick="goToPage()" 
+                        class="px-3 py-1 bg-primary text-on-primary rounded-lg hover:bg-primary/90 transition text-sm">
+                    Go
+                </button>
+            </div>
+            
+            {% if has_next %}
+                <a href="{{ url_for('main.fraud_report_detail', dataset_id=dataset_id, page=current_page + 1, fraud_filter=fraud_filter, min_probability=min_probability, sort_by=sort_by) }}" 
+                   class="px-3 py-1 border rounded-lg hover:bg-surface-container-high transition">
+                    Next ▶
+                </a>
+            {% else %}
+                <span class="px-3 py-1 border rounded-lg text-on-surface-variant/40 cursor-not-allowed">Next ▶</span>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    
+    {% else %}
+    <div class="text-center py-12">
+        <div class="text-6xl mb-4">🔍</div>
+        <h3 class="text-xl font-semibold text-on-surface">No Transactions Found</h3>
+        <p class="text-on-surface-variant mt-2">
+            {% if fraud_filter != 'all' or min_probability > 0 %}
+                No transactions match the current filters. Try adjusting your filters.
+            {% else %}
+                This dataset has no processed transactions yet.
+            {% endif %}
+        </p>
+        <button onclick="resetFilters()" class="mt-4 bg-primary text-on-primary px-6 py-2 rounded hover:bg-primary/90 transition">
+            Reset Filters
+        </button>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+// ============================================================
+// 1. FILTER FUNCTIONS
+// ============================================================
+
+function applyFilters() {
+    const fraudFilter = document.getElementById('fraudFilter').value;
+    const sortBy = document.getElementById('sortBy').value;
+    const minProbability = document.getElementById('minProbability').value;
+    
+    let url = `/fraud-reports/{{ dataset_id }}?page=1`;
+    url += `&fraud_filter=${fraudFilter}`;
+    url += `&sort_by=${sortBy}`;
+    url += `&min_probability=${minProbability || 0}`;
+    
+    window.location.href = url;
+}
+
+function resetFilters() {
+    window.location.href = `/fraud-reports/{{ dataset_id }}?page=1&fraud_filter=all&sort_by=probability&min_probability=0`;
+}
+
+// ============================================================
+// 2. GO TO SPECIFIC PAGE
+// ============================================================
+
+function goToPage() {
+    const input = document.getElementById('pageInput');
+    let page = parseInt(input.value);
+    const totalPages = {{ total_pages }};
+    
+    if (isNaN(page) || page < 1) {
+        page = 1;
+    } else if (page > totalPages) {
+        page = totalPages;
+    }
+    
+    input.value = page;
+    
+    const fraudFilter = document.getElementById('fraudFilter').value;
+    const sortBy = document.getElementById('sortBy').value;
+    const minProbability = document.getElementById('minProbability').value;
+    
+    let url = `/fraud-reports/{{ dataset_id }}?page=${page}`;
+    url += `&fraud_filter=${fraudFilter}`;
+    url += `&sort_by=${sortBy}`;
+    url += `&min_probability=${minProbability || 0}`;
+    
+    window.location.href = url;
+}
+
+// ============================================================
+// 3. ENTER KEY ON PAGE INPUT
+// ============================================================
+
+document.getElementById('pageInput')?.addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        goToPage();
+    }
+});
+
+// ============================================================
+// 4. EXPORT CSV
+// ============================================================
+
+function exportCSV() {
+    const fraudFilter = document.getElementById('fraudFilter').value;
+    const sortBy = document.getElementById('sortBy').value;
+    const minProbability = document.getElementById('minProbability').value;
+    
+    let url = `/fraud-reports/{{ dataset_id }}/export?`;
+    url += `fraud_filter=${fraudFilter}`;
+    url += `&sort_by=${sortBy}`;
+    url += `&min_probability=${minProbability || 0}`;
+    
+    window.location.href = url;
+}
+</script>
+{% endblock %}
